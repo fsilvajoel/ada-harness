@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from script.feature_contract import load_contract_config
+from script.feature_contract import executor_chain, load_contract_config
 from script.pipeline import STAGES
 from script.project_config import parse_config_text, parse_simple_yaml
 from script.visual_review import load_visual_config
@@ -55,3 +55,11 @@ def test_feature_contract_loads_all_stages_in_order() -> None:
     assert tuple(contract.stages) == tuple(STAGES[1:])
     refinement = contract.stages["refinement"]
     assert refinement.allowed_paths == (f"docs/plano/{FEATURE}/refinement.md",)
+
+
+def test_every_contract_role_has_a_configured_worker() -> None:
+    config = parse_config_text(_example_text())
+    contract = load_contract_config(config, FEATURE)
+    roles = {contract.planner_role, *(spec.role for spec in contract.stages.values() if spec.enabled)}
+    for role in sorted(roles):
+        assert executor_chain(config, role)
