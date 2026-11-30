@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -28,9 +28,17 @@ from script.pipeline import finish_stage, replay, start_stage
 from script.recover_run import RecoverError, main as recover_main, recover
 from script.run_lock import LOCK_FILE, LockBusy, hold_run_lock, probe_run_lock
 from script import stage_runner
-from test_rerun import FEATURE, RUN, events, first_run, git, pass_gate, project  # noqa: F401  (fixture reutilizada)
+from tests.test_rerun import FEATURE, RUN, events, first_run, git, pass_gate, project  # noqa: F401  (fixture reutilizada)
 
 BRANCH2 = f"harness/{FEATURE}/{RUN}/plan/2"
+
+
+def stage_state(state: Mapping[str, object], stage: str) -> dict[str, object]:
+    stages = state["stages"]
+    assert isinstance(stages, dict)
+    entry = stages[stage]
+    assert isinstance(entry, dict)
+    return entry
 
 
 def base_dir(repo: Path) -> Path:
@@ -87,7 +95,7 @@ def test_crash_real_sigkill_then_recover_then_rerun(project: Path, capsys: pytes
     assert probe_run_lock(base) is None  # o kernel liberou o flock; o arquivo continua lá
     assert (base / LOCK_FILE).exists()
     state = replay(RUN, FEATURE, events(project))
-    assert state["stages"]["plan"]["status"] == "running"  # type: ignore[index]
+    assert stage_state(state, "plan")["status"] == "running"
     check = rerun_eligibility(project, RUN, FEATURE, "plan")
     assert not check.eligible and "recover_run.py" in check.reason
     assert worktree2(project).is_dir()
@@ -102,7 +110,7 @@ def test_crash_real_sigkill_then_recover_then_rerun(project: Path, capsys: pytes
     assert recover_main([str(project), "--run", RUN, "--feature", FEATURE, "--apply"]) == 0
     capsys.readouterr()
     state = replay(RUN, FEATURE, events(project))
-    plan = state["stages"]["plan"]  # type: ignore[index]
+    plan = stage_state(state, "plan")
     assert plan["status"] == "failed" and plan["reason"] == "interrupted"
     assert not worktree2(project).exists()
     assert BRANCH2 in git(project, "branch", "--list", "harness/*")  # branch preservada como evidência
@@ -119,7 +127,13 @@ def test_crash_real_sigkill_then_recover_then_rerun(project: Path, capsys: pytes
 
     # replay, métricas e dashboard aceitam run_recovered
     summarize_events(events(project), engine_rates={})
-    assert status_payload(project)["runs"][0]["rerun"]["eligible"] is True  # type: ignore[index]
+    runs = status_payload(project)["runs"]
+    assert isinstance(runs, list)
+    first = runs[0]
+    assert isinstance(first, dict)
+    rerun = first["rerun"]
+    assert isinstance(rerun, dict)
+    assert rerun["eligible"] is True
 
     check = rerun_eligibility(project, RUN, FEATURE, "plan")
     assert check.eligible, check.reason
@@ -239,7 +253,7 @@ def test_holder_of_the_lock_does_not_refuse_itself(project: Path) -> None:
 def test_toctou_state_change_under_lock_is_rechecked(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert first_run(project) is False
     assert rerun_eligibility(project, RUN, FEATURE, "plan").eligible  # checagem do dashboard passou
-    real = attempt_manifest.hold_run_lock
+    real = hold_run_lock
 
     @contextlib.contextmanager
     def racing(base: Path, command: str) -> Iterator[object]:

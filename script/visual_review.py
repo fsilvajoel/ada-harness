@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
 
 from script.evidence import sha256_file, utc_now
 from script.plan_lint import lint_feature_plan
+from script.process_group import run_group
 from script.project_config import load_config
 from script.testing_policy import LIBRARY, STYLE, PolicyValidationError, resolve_feature_gates
 
@@ -182,9 +183,7 @@ def _review_criterion(
         "finished_at": None,
     }
     try:
-        completed = subprocess.run(
-            command, cwd=cwd, check=False, capture_output=True, text=True, timeout=cfg.timeout_s
-        )
+        completed = run_group(command, cwd=cwd, timeout_s=cfg.timeout_s)
     except FileNotFoundError:
         entry["error"] = f"ferramenta visual não encontrada: {command[0]}"
         entry["finished_at"] = utc_now()

@@ -32,6 +32,7 @@ from script.pipeline import (
     start_stage,
 )
 from script.pregate import PREGATE_FAILURE, PregateConfigError, parse_pregate, run_pregate as run_pregate_commands
+from script.process_group import exit_on_signals, run_group
 from script.project_config import get_str, load_config
 from script.run_lock import LockBusy, hold_run_lock
 from script.worktree import (
@@ -599,13 +600,10 @@ def run_command(command: list[str], *, cwd: Path, timeout_s: int) -> CommandResu
     if not command or timeout_s < 1:
         raise ValueError("command não vazio e timeout positivo são obrigatórios")
     try:
-        result = subprocess.run(
+        result = run_group(
             command,
             cwd=cwd,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
+            timeout_s=timeout_s,
             env={**os.environ, "ADA_HARNESS_DIR": str(Path(__file__).resolve().parents[1])},
         )
     except subprocess.TimeoutExpired as exc:
@@ -1022,7 +1020,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
         # Mesmo lock de run_feature/rerun: sem ele o recover_run trataria esta stage viva como interrompida.
-        with hold_run_lock(run_dir(args.project_root.resolve(), args.run, args.feature), "stage_runner"):
+        with exit_on_signals(), hold_run_lock(
+            run_dir(args.project_root.resolve(), args.run, args.feature), "stage_runner"
+        ):
             result = run_configured_stage(
                 args.project_root,
                 run_id=args.run,

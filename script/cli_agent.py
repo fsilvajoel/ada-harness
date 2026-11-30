@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from script.project_config import ConfigValue, load_config
+from script.run_lock import inherited_lock_fds
 from script.skill_inject import Injection, SkillError, injection_for, split_cli_items
 
 EXIT_OK: Final = 0
@@ -226,6 +227,7 @@ def run_command(worker: Worker, prompt: str, cwd: Path) -> str:
             check=False,
             cwd=cwd,
             timeout=worker.timeout_s,
+            pass_fds=inherited_lock_fds(),
         )
     except FileNotFoundError:
         raise RunError(EXIT_NO_COMMAND, f"comando ausente: {worker.command}") from None

@@ -8,11 +8,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from script.events import Json
 from script.metrics import summarize_events
 
 
 def test_metrics_summarize_usage_and_failures() -> None:
-    events = [
+    events: list[dict[str, Json]] = [
         {
             "event": "stage_failed",
             "stage": "implement",
@@ -39,11 +40,15 @@ def test_metrics_summarize_usage_and_failures() -> None:
     assert summary["gate_failures"] == 1
     assert summary["fallbacks"] == 1
     assert summary["stage_attempts"] == {"implement": 1}
-    assert summary["engine_usage"]["sonnet"]["prompt_tokens"] == 100
+    engine_usage = summary["engine_usage"]
+    assert isinstance(engine_usage, dict)
+    sonnet = engine_usage["sonnet"]
+    assert isinstance(sonnet, dict)
+    assert sonnet["prompt_tokens"] == 100
 
 
 def test_metrics_measure_attempts_durations_and_configured_cost() -> None:
-    events = [
+    events: list[dict[str, Json]] = [
         {
             "event": "stage_started",
             "stage": "implement",

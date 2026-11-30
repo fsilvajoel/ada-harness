@@ -55,6 +55,7 @@ if str(ROOT) not in sys.path:
 import yaml
 
 from script.dispatch import WRITE_ROLES, DispatchError, default_system, resolve_worker
+from script.process_group import kill_group
 from script.project_config import load_config
 
 EXIT_PASS: Final = 0
@@ -356,13 +357,6 @@ def run_dispatch(command: list[str]) -> int:
     return done.returncode
 
 
-def _kill_group(proc: subprocess.Popen[str]) -> None:
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-
-
 def run_shell(command: str, cwd: Path, timeout: float) -> tuple[int, str]:
     """Roda no shell, em grupo próprio; estouro de tempo mata o grupo. Devolve (código, stdout+stderr)."""
     proc = subprocess.Popen(
@@ -378,11 +372,11 @@ def run_shell(command: str, cwd: Path, timeout: float) -> tuple[int, str]:
     try:
         out, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _kill_group(proc)
+        kill_group(proc)
         out, _ = proc.communicate()
         return 124, f"{out or ''}\n[TIMEOUT: passou de {timeout:g}s]"
     except BaseException:  # Ctrl-C, SIGTERM: não deixa o check órfão
-        _kill_group(proc)
+        kill_group(proc)
         raise
     return proc.returncode, out or ""
 

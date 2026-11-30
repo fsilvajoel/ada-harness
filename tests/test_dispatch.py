@@ -77,7 +77,9 @@ def dispatch(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def argv_of(project: Path) -> list[str]:
-    return json.loads((project / "work" / "argv.json").read_text(encoding="utf-8"))
+    argv = json.loads((project / "work" / "argv.json").read_text(encoding="utf-8"))
+    assert isinstance(argv, list)
+    return argv
 
 
 def test_papel_com_worker_cli_agent_chama_o_executor_com_role_e_skills(project: Path) -> None:
@@ -135,7 +137,7 @@ def test_system_padrao_do_adaptador_api_chat_chega_ao_executor(project: Path, mo
         "workers:\n  api:\n    adapter: api-chat\n    base_url: http://x\n    model: m\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     assert mod.main([str(project), "--role", "implementer"]) == 0
     assert seen["system"] == mod.default_system()
     assert "Você é o papel implementer" in seen["system"]
@@ -176,7 +178,7 @@ def run_routed(
         return subprocess.CompletedProcess(cmd, 0)
 
     (project / "harness.project.yaml").write_text(ROUTED, encoding="utf-8")
-    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     code = mod.main([str(project), *args])
     err = capsys.readouterr().err
     routes = [line for line in err.splitlines() if line.startswith("dispatch: rota ")]

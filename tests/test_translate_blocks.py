@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -66,7 +67,7 @@ def test_cache_hit_skips_the_model(issue: Path) -> None:
 
     cache = {short_hash(A): TA, short_hash(B): TB}
     (issue.parent / "issue.cache.json").write_text(json.dumps(cache), encoding="utf-8")
-    fake = Fake({})
+    fake = Fake([])
     assert main([str(issue)], ask=fake) == 0 and fake.calls == []
     assert "passa em 3 passos" in (issue.parent / "issue.pt-br.md").read_text(encoding="utf-8")
 
@@ -138,13 +139,17 @@ def test_ollama_http_call_uses_fixed_prompt(issue: Path, monkeypatch: pytest.Mon
         sent.append({"url": getattr(request, "full_url"), "body": json.loads(getattr(request, "data"))})
         return Response(json.dumps({"message": {"content": BATCH_OK}}).encode())
 
-    monkeypatch.setattr(translate_blocks.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     assert main([str(issue), "--ollama-url", "http://modelo.invalido:1/", "--model", "m"]) == 0
     assert len(sent) == 1 and sent[0]["url"] == "http://modelo.invalido:1/api/chat"
     body = sent[0]["body"]
     assert isinstance(body, dict) and body["model"] == "m" and body["stream"] is False
     assert body["think"] is False and body["options"] == {"temperature": 0.2}
-    assert str(body["messages"][0]["content"]).startswith(PROMPT)  # type: ignore[index]
+    messages = body["messages"]
+    assert isinstance(messages, list)
+    first = messages[0]
+    assert isinstance(first, dict)
+    assert str(first["content"]).startswith(PROMPT)
 
 
 def test_model_is_required_with_url(issue: Path, monkeypatch: pytest.MonkeyPatch) -> None:

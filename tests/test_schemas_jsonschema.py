@@ -10,7 +10,6 @@ import copy
 import json
 import os
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -39,8 +38,10 @@ SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schema"
 SCHEMAS = sorted(SCHEMA_DIR.glob("*.schema.json"))
 
 
-def load_schema(name: str) -> dict[str, Any]:
-    return json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
+def load_schema(name: str) -> dict[str, object]:
+    schema = json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
+    assert isinstance(schema, dict)
+    return schema
 
 
 def errors_for(name: str, instance: object) -> list[str]:

@@ -8,13 +8,18 @@ Com `--apply`, sob o `run.lock` (recusa se houver holder vivo):
 1. remove a worktree órfã da tentativa em `running` (`git worktree remove --force`, depois `git worktree prune`); a
    branch `harness/*` é preservada como evidência;
 2. grava `stage_failed` com `reason="interrupted"` via `pipeline.finish_stage`;
-3. remove o `rerun.lock` legado órfão (PID morto); o `run.lock` nunca é apagado;
-4. grava `run_recovered` com stage, tentativa e o que foi limpo.
+3. grava `run_recovered` com stage, tentativa e o que foi limpo;
+4. por último, remove o `rerun.lock` legado órfão (PID morto); o `run.lock` nunca é apagado.
 
-A ordem é idempotente mesmo se este comando cair no meio: cada passo olha o estado em disco, e o evento
-`run_recovered` só sai quando algo foi feito. Marcar como falha uma stage que talvez tenha terminado sem registrar é
-aceitável: o rerun refaz, e o dry-run mostra antes. A stage `plan` não tem worktree durante a geração (só `staging/<n>`,
-preservado como evidência); a publicação do plano tem worktree e é tratada como qualquer outra.
+A ordem é idempotente mesmo se este comando cair no meio: cada passo olha o estado em disco. O evento não se perde:
+se a queda ocorre depois do `stage_failed/interrupted` e antes do `run_recovered`, a próxima execução vê a stage atual
+interrompida sem `run_recovered` posterior (pendência; um `stage_started` seguinte, de rerun, a encerra) e grava só o
+evento, com `cleaned` descritivo. Como o evento sai antes do unlink do lock legado, uma queda entre os dois deixa o
+lock; a próxima execução o remove e grava o evento de novo (duplicidade aceita, nunca perda).
+
+Marcar como falha uma stage que talvez tenha terminado sem registrar é aceitável: o rerun refaz, e o dry-run mostra
+antes. A stage `plan` não tem worktree durante a geração (só `staging/<n>`, preservado como evidência); a publicação
+do plano tem worktree e é tratada como qualquer outra.
 
 Saídas: 0 ok (inclusive "nada a fazer"); 1 recusado ou falhou; 2 uso.
 """
@@ -63,6 +68,7 @@ class Plan:
     worktree: Path | None
     fail_stage: bool
     legacy_lock: bool
+    event_pending: bool = False
     actions: list[str] = field(default_factory=list)
 
     @property
@@ -91,6 +97,23 @@ def _last_attempt(events: list[Event], run_id: str, feature_id: str, stage: str)
     return None
 
 
+def _event_pending(events: list[Event], run_id: str, feature_id: str, stage: str) -> bool:
+    """True se o último resultado da stage é `stage_failed/interrupted` sem `run_recovered` depois dele."""
+    for event in reversed(events):
+        if event.get("run_id") != run_id or event.get("feature_id") != feature_id:
+            continue
+        kind = event.get("event")
+        if kind == "run_recovered":
+            return False
+        if event.get("stage") != stage:
+            continue
+        if kind == "stage_failed":
+            return event.get("reason") == INTERRUPTED
+        if kind in {"stage_started", "stage_passed", "stage_skipped", "needs_input"}:
+            return False
+    return False
+
+
 def worktree_dir(root: Path, run_id: str, feature_id: str, stage: str, attempt: int) -> Path:
     return root.parent / ".harness-worktrees" / root.name / run_id / feature_id / stage / str(attempt)
 
@@ -104,6 +127,7 @@ def build_plan(root: Path, run_id: str, feature_id: str) -> Plan:
     state = replay(run_id, feature_id, events)
     running = _running_stage(state)
     stage = running
+    pending = False
     attempt: int | None = None
     if stage is None:
         # Stage já marcada como interrompida por uma recuperação anterior que caiu no meio.
@@ -114,6 +138,7 @@ def build_plan(root: Path, run_id: str, feature_id: str) -> Plan:
             entry = stages[current]
             if isinstance(entry, dict) and entry.get("status") == "failed" and entry.get("reason") == INTERRUPTED:
                 stage = current
+                pending = _event_pending(events, run_id, feature_id, current)
     if stage is not None:
         attempt = _last_attempt(events, run_id, feature_id, stage)
     worktree = worktree_dir(root, run_id, feature_id, stage, attempt) if stage and attempt else None
@@ -128,11 +153,11 @@ def build_plan(root: Path, run_id: str, feature_id: str) -> Plan:
     legacy, alive = legacy_lock_state(base)
     if legacy is not None and not alive:
         actions.append(f"remover {LEGACY_LOCK_FILE} legado órfão (pid {legacy.pid} morto)")
-    if actions:
+    if actions or pending:
         actions.append("gravar evento run_recovered")
     return Plan(
         stage=stage, attempt=attempt, worktree=worktree if has_worktree else None, fail_stage=fail,
-        legacy_lock=legacy is not None and not alive, actions=actions,
+        legacy_lock=legacy is not None and not alive, event_pending=pending, actions=actions,
     )
 
 
@@ -151,7 +176,7 @@ def _remove_worktree(root: Path, worktree: Path) -> str:
 
 
 def apply_plan(root: Path, run_id: str, feature_id: str, plan: Plan) -> list[str]:
-    """Executa o plano sob o lock. Ordem: worktree, prune, stage_failed, lock legado, evento."""
+    """Executa o plano sob o lock. Ordem: worktree, prune, stage_failed, evento, unlink do lock legado (último)."""
     base = run_dir(root, run_id, feature_id)
     events_path = base / "events.jsonl"
     cleaned: list[str] = []
@@ -170,8 +195,9 @@ def apply_plan(root: Path, run_id: str, feature_id: str, plan: Plan) -> list[str
             raise RecoverError(str(exc)) from exc
         cleaned.append(f"stage {plan.stage} marcada como failed/{INTERRUPTED}")
     if plan.legacy_lock:
-        (base / LEGACY_LOCK_FILE).unlink(missing_ok=True)
-        cleaned.append(f"{LEGACY_LOCK_FILE} legado removido")
+        cleaned.append(f"{LEGACY_LOCK_FILE} legado removido")  # o unlink vem depois do evento
+    if plan.event_pending and not cleaned:
+        cleaned.append("evento run_recovered de recuperação interrompida")
     if cleaned:
         event: Event = {
             "event": "run_recovered",
@@ -184,6 +210,8 @@ def apply_plan(root: Path, run_id: str, feature_id: str, plan: Plan) -> list[str
         if plan.attempt is not None:
             event["attempt"] = plan.attempt
         append_event(events_path, event)
+    if plan.legacy_lock:
+        (base / LEGACY_LOCK_FILE).unlink(missing_ok=True)
     return cleaned
 
 

@@ -143,8 +143,9 @@ Regras de arquitetura:
 ## Estado atual e limites
 
 - **Em código**: ondas 0 a 6 do [plano 2.0](EvolucaoAdaHarness2.0.md) concluídas. O driver de feature (`run_feature.py`)
-  existe e conduz SDD aprovado até `closing`. Suíte em 29/11: 452 passed e 7 skipped (4 pedem `ADA_TEST_PROJECT`;
-  3 pedem Playwright em Python).
+  existe e conduz SDD aprovado até `closing`. Suíte em
+  30/11: 481 passed e 3 skipped (os 3 pedem Playwright em Python, que o CI instala); `render_issue` é testado contra o
+  projeto fictício `tests/fixtures/sample_project`.
 - **Validado em uso real**: pouco. O fluxo completo foi exercitado com worker fake e repositório temporário. O piloto
   com Claude real no projeto piloto (feature PORTAL-F01, 21 a 23/11) não concluiu nenhuma feature e parou em `implement`.
   Uso em projeto real suspenso desde 24/11.
@@ -153,10 +154,13 @@ Regras de arquitetura:
   As taxas (prompt, completion, cache_read e cache_write por 1k) são preenchidas pelo dono do projeto. Nenhuma
   rodada nova foi feita. Não há recomendação de troca de engine nem afirmação de economia de tokens.
 - **Limites conhecidos**: stage que fica `running` após crash bloqueia o driver até o comando explícito
-  `recover_run.py <raiz> --run <id> --feature <ID> --apply`; a recuperação nunca é automática, e o comando não mata
-  worker filho que tenha sobrevivido ao pai. A recuperação foi testada com SIGKILL em teste, não em crash de run com
-  engine real. O lock (`flock`) só vale em disco local. O planner usa só o worker primário e roda fora de worktree (proteção por raiz limpa e lista fechada de
-  arquivos); nada é mesclado automaticamente.
+  `recover_run.py <raiz> --run <id> --feature <ID> --apply`; a recuperação nunca é automática. Se o pipeline levar
+  SIGKILL, o worker órfão segue segurando o `run.lock`: recover e rerun recusam, com os pids, até ele acabar ou ser
+  encerrado à mão (nada é morto automaticamente). Não coberto: se a cadeia morrer inteira, CLI do agente inclusive,
+  netos de CLI Node não herdam o lock; processo que faz `setsid` escapa da morte do grupo. A recuperação foi testada
+  com SIGKILL em teste, não em crash de run com engine real. O lock (`flock`) só vale em disco local. O planner usa só
+  o worker primário e roda fora de worktree (proteção por raiz limpa e lista fechada de arquivos); nada é mesclado
+  automaticamente.
 - Detalhes e evidências por onda: [progresso-ondas-20.11.md](avaliacaoDeEvolucao/progresso-ondas-20.11.md).
 
 Dois fluxos coexistem. **V1**: o orquestrador (um agente de IA) segue o [workflow feature](workflow/feature.md) à mão e
@@ -169,7 +173,7 @@ não usa `run_card.py`. O [workflow feature](workflow/feature.md) descreve os do
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # pytest, mypy, PyYAML, jsonschema
 .venv/bin/pip install -r requirements-visual.txt                         # opcional: Playwright (usa o chromium do sistema)
-.venv/bin/mypy                  # modo strict, configurado em mypy.ini (cobre script/)
+.venv/bin/mypy                  # modo strict, configurado em mypy.ini (cobre script/ e tests/)
 .venv/bin/python -m pytest -q
 ```
 

@@ -60,6 +60,7 @@ from script.feature_contract import (
 )
 from script.pipeline import TransitionError, finish_stage, replay, request_input, skip_stage, start_stage
 from script.plan_lint import lint_feature_plan
+from script.process_group import exit_on_signals, run_group
 from script.project_config import CONFIG_NAME, Config, get_str, load_config
 from script.run_lock import LockBusy, hold_run_lock
 from script.sdd import SDDError, prepare_feature, validate_approval, validate_approved_chain
@@ -256,10 +257,7 @@ class FeatureRunner:
             "--request", str(request), "--cwd", str(staging), "--meta", str(staging / "engine-meta.json"),
         ]
         try:
-            completed = subprocess.run(
-                command, cwd=self.root, capture_output=True, text=True, timeout=timeout_s, check=False
-            )
-            exit_code = completed.returncode
+            exit_code = run_group(command, cwd=self.root, timeout_s=timeout_s).returncode
         except subprocess.TimeoutExpired:
             exit_code = -1
         outcome, reason = self._classify_generation(staging, exit_code)
@@ -628,8 +626,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        runner = FeatureRunner(args.project_root, args.run_id, args.feature_id, retry_failed=args.retry_failed)
-        return runner.run()
+        with exit_on_signals():
+            runner = FeatureRunner(args.project_root, args.run_id, args.feature_id, retry_failed=args.retry_failed)
+            return runner.run()
     except FeatureRunError as exc:
         _emit({"status": "blocked", "reason": str(exc)})
         return exc.code

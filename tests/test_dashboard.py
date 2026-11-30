@@ -15,6 +15,16 @@ from script.pipeline import finish_stage, start_stage
 from script.worktree import commit_attempt, create_attempt_worktree, remove_attempt_worktree
 
 
+def as_map(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
+
+
+def as_list(value: object) -> list[object]:
+    assert isinstance(value, list)
+    return value
+
+
 def git(root: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(root), *args],
@@ -79,10 +89,11 @@ workers:
         "output_sha256": "a" * 64,
     })
     payload = status_payload(tmp_path)
-    run = payload["runs"][0]
-    assert run["state"]["stages"]["plan"]["status"] == "running"
-    assert run["events"][0]["executor"] == "local-worker"
-    assert run["metrics"]["estimated_cost"] == 0.2
+    run = as_map(as_list(payload["runs"])[0])
+    state = as_map(run["state"])
+    assert as_map(as_map(state["stages"])["plan"])["status"] == "running"
+    assert as_map(as_list(run["events"])[0])["executor"] == "local-worker"
+    assert as_map(run["metrics"])["estimated_cost"] == 0.2
     assert "innerHTML" not in PAGE
 
 
@@ -148,10 +159,12 @@ def test_status_payload_includes_committed_worktree_diff(tmp_path: Path) -> None
     )
 
     payload = status_payload(repo)
-    worktrees = payload["runs"][0]["worktrees"]
-    snapshots = {worktree["stage"]: worktree for worktree in worktrees}
+    worktrees = as_list(as_map(as_list(payload["runs"])[0])["worktrees"])
+    snapshots = {as_map(worktree)["stage"]: as_map(worktree) for worktree in worktrees}
     assert snapshots["plan"]["files"] == ["src/generated.py"]
-    assert "generated.py" in snapshots["plan"]["diff_stat"]
+    diff_stat = as_map(snapshots["plan"])["diff_stat"]
+    assert isinstance(diff_stat, str)
+    assert "generated.py" in diff_stat
     assert snapshots["plan"]["branch"] == "harness/E1-F01/run-1/plan/1"
     assert snapshots["refinement"]["files"] == []
     assert snapshots["refinement"]["diff_stat"] == ""

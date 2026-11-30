@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,11 @@ from script.events import read_events
 from script.pipeline import STAGES, finish_stage, latest_commit_sha, replay, start_stage
 from script.stage_runner import CommandResult, _worker_usage, run_command, run_configured_stage, run_stage
 from script.worktree import commit_attempt, create_attempt_worktree, remove_attempt_worktree
+
+
+def as_map(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
 
 
 def test_feature_runs_all_stages_without_agent_in_control_plane(tmp_path: Path) -> None:
@@ -42,8 +48,10 @@ def test_feature_runs_all_stages_without_agent_in_control_plane(tmp_path: Path) 
 
     state = replay("run-1", "E1-F01", read_events(event_path))
     assert state["current_stage"] is None
-    assert all(state["stages"][stage]["status"] == "done" for stage in STAGES)
-    assert all(state["attempts"][stage] == 1 for stage in STAGES)
+    stages = as_map(state["stages"])
+    assert all(as_map(stages[stage])["status"] == "done" for stage in STAGES)
+    attempts = as_map(state["attempts"])
+    assert all(attempts[stage] == 1 for stage in STAGES)
 
 
 def test_worker_failure_uses_fallback_and_records_evidence(tmp_path: Path) -> None:
@@ -156,7 +164,7 @@ def test_policy_skips_inapplicable_stage_without_creating_worktree(tmp_path: Pat
     assert result.passed is True
     assert result.executor == "skipped"
     state = replay("run-1", "E1-F01", read_events(event_path))
-    assert state["stages"]["tests"]["status"] == "skipped"
+    assert as_map(as_map(state["stages"])["tests"])["status"] == "skipped"
     assert state["current_stage"] == "testReview"
 
 
@@ -191,7 +199,7 @@ def test_successful_stage_commit_is_the_next_stage_base(tmp_path: Path) -> None:
     event_path = tmp_path / "events.jsonl"
     evidence_root = tmp_path / "evidence"
 
-    def create(stage: str, base: str | None = None):
+    def create(stage: str, base: str | None = None) -> Callable[[int], Path]:
         return lambda attempt: create_attempt_worktree(
             repo,
             "run-1",

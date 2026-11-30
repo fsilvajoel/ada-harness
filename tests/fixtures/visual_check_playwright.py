@@ -57,8 +57,8 @@ def check_playwright(url: str, shot: Path, expect: str) -> bool:
             page.goto(url, wait_until="load")
             page.screenshot(path=str(shot))
             if expect.startswith("css="):
-                return page.locator(expect[4:]).count() > 0
-            return page.get_by_text(expect).count() > 0
+                return bool(page.locator(expect[4:]).count() > 0)
+            return bool(page.get_by_text(expect).count() > 0)
         finally:
             browser.close()
 

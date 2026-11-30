@@ -37,6 +37,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from script.project_config import ConfigValue, load_config
+from script.run_lock import inherited_lock_fds
 
 EXIT_CONFIG: Final = 2
 EXIT_NO_WORKER: Final = 8
@@ -245,7 +246,11 @@ def main(argv: list[str] | None = None) -> int:
             if adapter in SYSTEM_DOCS and args.system is None:
                 args.system = Path(tmp) / "system.txt"
                 args.system.write_text(default_system(SYSTEM_DOCS[adapter]), encoding="utf-8")
-            return subprocess.run(build_command(args, name, adapter), check=False).returncode
+            command = build_command(args, name, adapter)
+            lock_fds = inherited_lock_fds()  # repassa o run.lock do pipeline: se este elo morrer, o worker ainda o segura
+            if lock_fds:
+                return subprocess.run(command, check=False, pass_fds=lock_fds).returncode
+            return subprocess.run(command, check=False).returncode
     except DispatchError as exc:
         print(f"dispatch: {exc}", file=sys.stderr)
         return exc.exit_code

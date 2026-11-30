@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -19,11 +20,22 @@ from script.pipeline import (
     start_stage,
 )
 
+def section(state: Mapping[str, object], key: str) -> dict[str, object]:
+    value = state[key]
+    assert isinstance(value, dict)
+    return value
+
+
+def stage_state(state: Mapping[str, object], stage: str) -> dict[str, object]:
+    entry = section(state, "stages")[stage]
+    assert isinstance(entry, dict)
+    return entry
+
 
 def test_empty_state_starts_at_plan() -> None:
     state = replay("run-1", "E9-F02", [])
     assert state["current_stage"] == "plan"
-    assert state["stages"]["plan"]["status"] == "pending"
+    assert stage_state(state, "plan")["status"] == "pending"
 
 
 def test_valid_sequence_and_replay(tmp_path: Path) -> None:
@@ -38,8 +50,8 @@ def test_valid_sequence_and_replay(tmp_path: Path) -> None:
         gate="plan-lint",
     )
     assert state["current_stage"] == "refinement"
-    assert state["stages"]["plan"]["status"] == "done"
-    assert state["gates"]["plan-lint"] == "PASS"
+    assert stage_state(state, "plan")["status"] == "done"
+    assert section(state, "gates")["plan-lint"] == "PASS"
 
 
 def test_start_out_of_sequence_is_rejected(tmp_path: Path) -> None:
@@ -59,10 +71,10 @@ def test_needs_input_can_resume_same_stage(tmp_path: Path) -> None:
     path = tmp_path / "events.jsonl"
     start_stage(path, "run-1", "E9-F02", "plan")
     paused = request_input(path, "run-1", "E9-F02", "plan", "falta decisão do produto")
-    assert paused["stages"]["plan"]["status"] == "needs_input"
+    assert stage_state(paused, "plan")["status"] == "needs_input"
     resumed = start_stage(path, "run-1", "E9-F02", "plan")
-    assert resumed["attempts"]["plan"] == 2
-    assert resumed["stages"]["plan"]["status"] == "running"
+    assert section(resumed, "attempts")["plan"] == 2
+    assert stage_state(resumed, "plan")["status"] == "running"
 
 
 def test_failed_stage_records_reason(tmp_path: Path) -> None:
@@ -77,13 +89,13 @@ def test_failed_stage_records_reason(tmp_path: Path) -> None:
         gate="plan-lint",
         reason="critério sem fonte",
     )
-    assert state["stages"]["plan"]["status"] == "failed"
-    assert state["stages"]["plan"]["reason"] == "critério sem fonte"
-    assert state["gates"]["plan-lint"] == "FAIL"
+    assert stage_state(state, "plan")["status"] == "failed"
+    assert stage_state(state, "plan")["reason"] == "critério sem fonte"
+    assert section(state, "gates")["plan-lint"] == "FAIL"
 
 
 def test_legacy_state_is_imported() -> None:
-    legacy = {
+    legacy: dict[str, object] = {
         "stages": {
             "plan": {"status": "done"},
             "tests": {"status": "done"},
@@ -94,8 +106,8 @@ def test_legacy_state_is_imported() -> None:
         },
     }
     state = import_legacy_state("run-legacy", "E9-F02", legacy)
-    assert state["stages"]["plan"]["status"] == "done"
-    assert state["stages"]["tests"]["status"] == "done"
-    assert state["stages"]["implement"]["status"] == "running"
-    assert state["gates"]["expect-red"] == "PASS"
+    assert stage_state(state, "plan")["status"] == "done"
+    assert stage_state(state, "tests")["status"] == "done"
+    assert stage_state(state, "implement")["status"] == "running"
+    assert section(state, "gates")["expect-red"] == "PASS"
     assert state["current_stage"] == "implement"

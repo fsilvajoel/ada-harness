@@ -61,6 +61,7 @@ from script.api_chat import (
     resolve_key,
 )
 from script.project_config import ConfigValue, load_config
+from script.run_lock import inherited_lock_fds
 from script.skill_inject import SkillError, injection_for, split_cli_items
 
 ADAPTERS: Final = frozenset({"api-tools", "api-chat"})
@@ -341,6 +342,7 @@ def tool_run_command(
             text=True,
             timeout=timeout,
             check=False,
+            pass_fds=inherited_lock_fds(),
         )
     except subprocess.TimeoutExpired:
         return f"exit=timeout ({timeout:.0f}s)"

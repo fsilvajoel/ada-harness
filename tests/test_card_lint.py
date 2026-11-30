@@ -43,7 +43,7 @@ def test_missing_scope_dor_and_dod_fail() -> None:
 
 
 def test_legacy_card_shape_is_supported() -> None:
-    document = {
+    document: dict[str, object] = {
         "cards": [{
             "id": "E1-T01",
             "title": "Write search tests",

@@ -10,6 +10,7 @@ import copy
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -18,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from script.events import read_events
-from script.feature_contract import build_contract, lint_contract, load_contract_config, ContractError
+from script.feature_contract import Contract, build_contract, lint_contract, load_contract_config, ContractError
 from script.pipeline import replay
-from script.project_config import load_config
+from script.project_config import Config, ConfigValue, load_config
 from script.run_feature import FeatureRunError, FeatureRunner, main
 from script.sdd import approve_document
 
@@ -231,6 +232,30 @@ def approve_drafts(repo: Path, attempt: int = 1) -> None:
     approve_document(folder / "cards.approval.json", folder / "cards.yaml", kind="plan", reviewer="tech-lead")
 
 
+def as_dict(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
+
+
+def as_list(value: object) -> list[object]:
+    assert isinstance(value, list)
+    return value
+
+
+def stage_entries(contract: Mapping[str, object]) -> list[dict[str, object]]:
+    return [as_dict(entry) for entry in as_list(contract["stages"])]
+
+
+def stage_config(config: Config, stage: str) -> dict[str, ConfigValue]:
+    section = config["feature_contract"]
+    assert isinstance(section, dict)
+    stages = section["stages"]
+    assert isinstance(stages, dict)
+    entry = stages[stage]
+    assert isinstance(entry, dict)
+    return entry
+
+
 def state(repo: Path) -> dict[str, object]:
     return replay(RUN, FEATURE, read_events(repo / ".harness" / "runs" / RUN / FEATURE / "events.jsonl"))
 
@@ -287,11 +312,11 @@ def test_full_feature_runs_with_one_command_and_only_the_approval_gate(
     # Cadeia de commits: cada stage parte do commit da anterior.
     log = git(repo, "log", "--format=%s", branch).splitlines()
     assert len(log) >= 8
-    contract = json.loads(git(repo, "show", f"{branch}:docs/plano/E1-F01/contract.json"))
+    contract: Contract = json.loads(git(repo, "show", f"{branch}:docs/plano/E1-F01/contract.json"))
     assert lint_contract(contract, load_config(repo, required=True)) == []
-    implement = next(entry for entry in contract["stages"] if entry["stage"] == "implement")
-    assert implement["cards"] == ["E1-F01-T02"] and "src/filter.py" in implement["allowedPaths"]
-    assert [entry["id"] for entry in contract["cardOrder"]] == ["E1-F01-T01", "E1-F01-T02"]
+    implement = next(entry for entry in stage_entries(contract) if entry["stage"] == "implement")
+    assert implement["cards"] == ["E1-F01-T02"] and "src/filter.py" in as_list(implement["allowedPaths"])
+    assert [as_dict(entry)["id"] for entry in as_list(contract["cardOrder"])] == ["E1-F01-T01", "E1-F01-T02"]
 
     # Retomar uma feature concluída não repete stage nem chama worker.
     before = len(calls(control))
@@ -455,13 +480,13 @@ def test_lint_contract_rejects_tampered_fields(
     set_modes(control, {"plan": "drafts", "refinement": "fail", "default": "ok", "root": str(repo)})
     to_contract(repo, capsys, control)
     branch = f"harness/{FEATURE}/{RUN}/plan/2"
-    contract = json.loads(git(repo, "show", f"{branch}:docs/plano/E1-F01/contract.json"))
+    contract: Contract = json.loads(git(repo, "show", f"{branch}:docs/plano/E1-F01/contract.json"))
     config = load_config(repo, required=True)
     assert lint_contract(contract, config) == []
 
     def mutated(change: str) -> dict[str, object]:
-        data = copy.deepcopy(contract)
-        stage = data["stages"][3]
+        data: Contract = copy.deepcopy(contract)
+        stage = stage_entries(data)[3]
         if change == "chain":
             stage["executorChain"] = ["fake"]
         elif change == "path":
@@ -473,9 +498,9 @@ def test_lint_contract_rejects_tampered_fields(
         elif change == "card":
             stage["cards"] = ["E9-F09-T01"]
         elif change == "order":
-            data["stages"] = list(reversed(data["stages"]))
+            data["stages"] = list(reversed(stage_entries(data)))
         elif change == "cycle":
-            data["cardOrder"][0]["dependsOn"] = ["E1-F01-T02"]
+            as_dict(as_list(data["cardOrder"])[0])["dependsOn"] = ["E1-F01-T02"]
         elif change == "extra":
             data["comando"] = "rm -rf /"
         return data
@@ -511,17 +536,20 @@ def test_build_contract_is_deterministic(project: tuple[Path, Path], tmp_path: P
     (plan_dir / "plan.json").write_text((control / "plan.json").read_text(encoding="utf-8"), encoding="utf-8")
     (repo / "docs" / "plano" / f"{FEATURE}.yaml").write_text(CARDS, encoding="utf-8")
     config = load_config(repo, required=True)
-    kwargs = {
-        "feature_id": FEATURE,
-        "config": config,
-        "plan_path": plan_dir / "plan.json",
-        "cards_path": repo / "docs" / "plano" / f"{FEATURE}.yaml",
-        "request_dir": Path(".harness/requests"),
-    }
-    first = build_contract(repo, **kwargs)  # type: ignore[arg-type]
-    second = build_contract(repo, **kwargs)  # type: ignore[arg-type]
+    def build() -> tuple[Contract, dict[str, str]]:
+        return build_contract(
+            repo,
+            feature_id=FEATURE,
+            config=config,
+            plan_path=plan_dir / "plan.json",
+            cards_path=repo / "docs" / "plano" / f"{FEATURE}.yaml",
+            request_dir=Path(".harness/requests"),
+        )
+
+    first = build()
+    second = build()
     assert first == second
-    tests_stage = next(entry for entry in first[0]["stages"] if entry["stage"] == "tests")  # type: ignore[union-attr]
+    tests_stage = next(entry for entry in stage_entries(first[0]) if entry["stage"] == "tests")
     assert tests_stage["cards"] == ["E1-F01-T01"]
 
 
@@ -534,7 +562,7 @@ def test_build_contract_adds_stub_paths_from_implement_cards(project: tuple[Path
     config = load_config(repo, required=True)
     section = config["feature_contract"]
     assert isinstance(section, dict) and isinstance(section["stages"], dict)
-    section["stages"]["tests"]["stubsFrom"] = "implement"
+    stage_config(config, "tests")["stubsFrom"] = "implement"
     contract, _ = build_contract(
         repo,
         feature_id=FEATURE,
@@ -543,9 +571,9 @@ def test_build_contract_adds_stub_paths_from_implement_cards(project: tuple[Path
         cards_path=repo / "docs" / "plano" / f"{FEATURE}.yaml",
         request_dir=Path(".harness/requests"),
     )
-    tests_stage = next(entry for entry in contract["stages"] if entry["stage"] == "tests")  # type: ignore[union-attr]
+    tests_stage = next(entry for entry in stage_entries(contract) if entry["stage"] == "tests")
     assert tests_stage["stubPaths"] == ["src/filter.py"]
-    assert "src/filter.py" in tests_stage["allowedPaths"]
+    assert "src/filter.py" in as_list(tests_stage["allowedPaths"])
     assert lint_contract(contract, config) == []
 
 
@@ -625,8 +653,8 @@ def test_legacy_contract_with_global_hash_opens_and_migrates(
     runner = _runner(repo)
     contract, commit = runner._published()
     legacy = copy.deepcopy(contract)
-    for entry in legacy["stages"]:  # type: ignore[union-attr]
-        del entry["stageSha256"]  # type: ignore[index]
+    for entry in stage_entries(legacy):
+        del entry["stageSha256"]
     monkeypatch.setattr(runner, "_published", lambda: (legacy, commit))
     runner.verify_contract(_status())  # hash global bate: migra
     assert (repo / ".harness" / "runs" / RUN / FEATURE / "stage-hashes.json").is_file()
@@ -663,7 +691,7 @@ def _disable(repo: Path, stage: str, reactivate: str | None = None) -> None:
     path.write_text("\n".join([*lines[:start], *block, *lines[end:]]) + "\n", encoding="utf-8")
 
 
-def _build(repo: Path, control: Path) -> tuple[dict[str, object], dict[str, object]]:
+def _build(repo: Path, control: Path) -> tuple[Contract, Config]:
     plan_dir = repo / "docs" / "plano" / FEATURE
     plan_dir.mkdir(parents=True, exist_ok=True)
     (plan_dir / "plan.json").write_text((control / "plan.json").read_text(encoding="utf-8"), encoding="utf-8")
@@ -688,12 +716,12 @@ def test_disabled_stage_loads_without_role_and_gate(project: tuple[Path, Path]) 
 def test_enabled_must_be_bool_and_reactivate_needs_disabled(project: tuple[Path, Path]) -> None:
     repo, _ = project
     config = load_config(repo, required=True)
-    stages = config["feature_contract"]["stages"]  # type: ignore[index]
-    stages["closing"]["enabled"] = "no"
+    closing = stage_config(config, "closing")
+    closing["enabled"] = "no"
     with pytest.raises(ContractError, match="enabled precisa ser booleano"):
         load_contract_config(config, FEATURE)
-    stages["closing"]["enabled"] = True
-    stages["closing"]["reactivate_when"] = "x"
+    closing["enabled"] = True
+    closing["reactivate_when"] = "x"
     with pytest.raises(ContractError, match="reactivate_when só vale"):
         load_contract_config(config, FEATURE)
 
@@ -701,8 +729,8 @@ def test_enabled_must_be_bool_and_reactivate_needs_disabled(project: tuple[Path,
 def test_default_all_enabled_contract_is_unchanged(project: tuple[Path, Path]) -> None:
     repo, control = project
     contract, config = _build(repo, control)
-    assert all("enabled" not in e and "reactivateWhen" not in e for e in contract["stages"])  # type: ignore[union-attr]
-    assert [e["applicable"] for e in contract["stages"]] == [True, True, True, True, False, True, True]  # type: ignore[union-attr]
+    assert all("enabled" not in e and "reactivateWhen" not in e for e in stage_entries(contract))
+    assert [e["applicable"] for e in stage_entries(contract)] == [True, True, True, True, False, True, True]
     assert lint_contract(contract, config) == []
 
 
@@ -711,7 +739,7 @@ def test_disabled_stage_is_not_applicable_and_lints(project: tuple[Path, Path]) 
     _disable(repo, "closing", "ao publicar")
     _disable(repo, "testReview")
     contract, config = _build(repo, control)
-    closing = next(e for e in contract["stages"] if e["stage"] == "closing")  # type: ignore[union-attr]
+    closing = next(e for e in stage_entries(contract) if e["stage"] == "closing")
     assert closing["applicable"] is False and closing["enabled"] is False
     assert closing["reactivateWhen"] == "ao publicar" and closing["allowedPaths"] == []
     assert closing["executorChain"] == [] and closing["maxAttempts"] == 0 and closing["timeoutS"] == 0
@@ -726,7 +754,7 @@ def test_reactivate_when_enters_stage_hash_only_for_that_stage(project: tuple[Pa
     first, _ = _build(repo, control)
     _disable(repo, "closing", "b")
     second, _ = _build(repo, control)
-    hashes = [{e["stage"]: e["stageSha256"] for e in c["stages"]} for c in (first, second)]  # type: ignore[union-attr]
+    hashes = [{e["stage"]: e["stageSha256"] for e in stage_entries(c)} for c in (first, second)]
     assert hashes[0]["closing"] != hashes[1]["closing"]
     others = [{k: v for k, v in h.items() if k != "closing"} for h in hashes]
     assert others[0] == others[1]

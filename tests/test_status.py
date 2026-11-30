@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -26,11 +27,23 @@ features:
 """
 
 
-def write_state(project: Path, feature: str, stages: dict[str, object], extra: dict[str, object] | None = None) -> None:
+def write_state(
+    project: Path, feature: str, stages: Mapping[str, object], extra: Mapping[str, object] | None = None
+) -> None:
     folder = project / "plano" / feature
     folder.mkdir(parents=True, exist_ok=True)
     data: dict[str, object] = {"feature": feature, "stages": stages, **(extra or {})}
     (folder / "estado.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def as_map(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
+
+
+def as_rows(value: object) -> list[dict[str, object]]:
+    assert isinstance(value, list)
+    return [as_map(item) for item in value]
 
 
 @pytest.fixture
@@ -44,10 +57,8 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def feature(status: dict[str, object], fid: str) -> dict[str, object]:
-    rows = status["features"]
-    assert isinstance(rows, list)
-    return next(r for r in rows if r["id"] == fid)
+def feature(status: Mapping[str, object], fid: str) -> dict[str, object]:
+    return next(r for r in as_rows(status["features"]) if r["id"] == fid)
 
 
 def test_feature_without_state_is_queued_at_plan(project: Path) -> None:
@@ -117,11 +128,11 @@ def test_blocked_status_and_cards(project: Path) -> None:
     status = compute(project)
     row = feature(status, "X1-F01")
     assert row["blocked"] == {"stage": "implement", "step": "implement", "status": "quota", "message": None}
-    states = {str(c["id"]): c["state"] for c in status["cards"]}  # type: ignore[union-attr]
+    states = {str(c["id"]): c["state"] for c in as_rows(status["cards"])}
     assert states == {"X1-T01": "done", "X1-T02": "blocked", "X1-T03": "waiting"}
     assert status["blocked_by_status"] == {"quota": ["X1-F01"]}
-    queue = status["queue"]
-    assert queue["implement"]["blocked"] == ["X1-F01"]  # type: ignore[index]
+    implement = as_map(as_map(status["queue"])["implement"])
+    assert implement["blocked"] == ["X1-F01"]
 
 
 def test_open_pm_entry_blocks_feature(project: Path) -> None:
@@ -130,8 +141,8 @@ def test_open_pm_entry_blocks_feature(project: Path) -> None:
     )
     write_state(project, "X1-F01", {"plan": {"status": "done"}})
     status = compute(project)
-    assert feature(status, "X1-F01")["blocked"]["status"] == "needs_input"  # type: ignore[index]
-    assert status["pm_queue"]["open"] == 1  # type: ignore[index]
+    assert as_map(feature(status, "X1-F01")["blocked"])["status"] == "needs_input"
+    assert as_map(status["pm_queue"])["open"] == 1
 
 
 def test_delivery_percent_is_mean_of_features(project: Path) -> None:

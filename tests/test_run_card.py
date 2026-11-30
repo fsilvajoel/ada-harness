@@ -376,7 +376,11 @@ def test_dispatch_receives_stage_and_allowed_paths(project: Path, tmp_path: Path
     fake = Fake([block("src/a.txt", "GOOD") + block("src/b.txt", "OK")])
     assert run(project, tmp_path, monkeypatch, fake, "I1")[0] == 0
     seen: list[list[str]] = []
-    monkeypatch.setattr(run_card, "run_dispatch", lambda command: (seen.append(command), 4)[1])
+    def fake_dispatch(command: list[str]) -> int:
+        seen.append(command)
+        return 4
+
+    monkeypatch.setattr(run_card, "run_dispatch", fake_dispatch)
     monkeypatch.setattr("builtins.print", lambda *a, **k: None)
     run_card.main([str(project), "--card", "T1", "--log-dir", str(tmp_path / "log2")])
     assert option_values(seen[0], "--stage") == ["tests"]

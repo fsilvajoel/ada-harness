@@ -36,8 +36,8 @@ Executores e gates: `api_chat.py` (api-chat), `api_tools.py` (api-tools), `cli_a
   tradução; o que já é pt-BR é copiado sem marca. Com `--repo-url` os links viram absolutos e as imagens
   `<url>/blob/<branch>/<caminho>?raw=true`. Link relativo de doc ou imagem inexistente = saída 1 e nada é gravado;
   corpo acima de 65000 caracteres é truncado com aviso e link do doc. `--all` exige `--out`. Chave opcional do yaml:
-  `docs_dir` (padrão `docs`). Testes: `tests/test_render_issue.py` (os que leem um projeto real usam a variável
-  `ADA_TEST_PROJECT`).
+  `docs_dir` (padrão `docs`). Testes: `tests/test_render_issue.py` (roda também contra o projeto fictício
+  completo em `tests/fixtures/sample_project`).
 - `check_issue_tokens.py ORIGINAL.md TRADUZIDO.md`: compara código, IDs, caminhos e números entre original e
   tradução (multiconjunto). Saída 0 ok, 1 diferenças (linhas `faltando:`/`sobrando:`), 2 uso.
 - `translate_blocks.py <issue.md> [--ollama-url URL] [--model NOME] [--cache arq.json] [--out arq.md]`: traduz os
@@ -79,7 +79,13 @@ Molde: [_modelo.md](_modelo.md).
   `run_feature`, `rerun` e a CLI avulsa `stage_runner.py` (sai com exit 2 se ocupado; `run_feature`, com exit 1).
   Recuperação explícita pós-crash: `recover_run.py <raiz> --run <id> --feature <ID> [--apply]`, dry-run por padrão.
   Com `--apply`, grava `stage_failed/interrupted`, remove worktree órfã (branch preservada), remove `rerun.lock`
-  legado órfão e grava `run_recovered`. Recusa com holder vivo; não mata worker filho que tenha sobrevivido;
+  legado órfão. O `run_recovered` é gravado antes desse último passo; se o processo cair antes do evento, a próxima
+  execução o grava. O worker, os gates e o install herdam o descritor do lock: se o pipeline
+  levar SIGKILL, o worker órfão segue segurando o `run.lock`, e recover/rerun recusam (a mensagem diz que o pid
+  registrado morreu e lista os pids que seguram o lock). Nenhum órfão é morto automaticamente: espere ou encerre-o;
+- `process_group.py`: roda worker, gate e install em grupo (sessão) próprio e mata o grupo inteiro em timeout, exceção,
+  SIGTERM/SIGHUP/Ctrl-C ou saída diferente de zero. Escapa quem abrir outra sessão (`setsid`); com saída zero, o que
+  o comando deixou rodando segue vivo, sem segurar o lock depois do fim da run;
 - `dashboard.py`: visão local derivada do status/event log, com engine, tentativas, custo configurado, hashes de
   evidência, manifestos, elegibilidade de rerun, worktrees e paths/stat do diff. **Padrão somente leitura.**
   `--enable-rerun` (recusado fora de loopback) habilita `POST /api/rerun` com token aleatório por processo,
