@@ -356,9 +356,9 @@ def compute(root: Path, now: datetime | None = None) -> JsonMap:
 
     blocked_by_status: dict[str, list[Json]] = {}
     for row in feature_rows:
-        blocked_info = row["blocked"]
-        if isinstance(blocked_info, dict):
-            blocked_by_status.setdefault(str(blocked_info["status"]), []).append(str(row["id"]))
+        row_block = row["blocked"]
+        if isinstance(row_block, dict):
+            blocked_by_status.setdefault(str(row_block["status"]), []).append(str(row["id"]))
     card_counts: dict[str, int] = {}
     for crow in card_rows:
         card_counts[str(crow["state"])] = card_counts.get(str(crow["state"]), 0) + 1
