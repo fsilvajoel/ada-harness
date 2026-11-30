@@ -25,6 +25,7 @@ from script.attempt_manifest import ManifestError, load_manifests, rerun_eligibi
 from script.events import Event, read_events
 from script.metrics import summarize_events
 from script.pipeline import replay
+from script.process_group import exit_on_signals, kill_active_groups
 from script.project_config import load_config
 from script.status import compute
 from script.visual_review import load_evidence_summaries
@@ -510,10 +511,12 @@ def main(argv: list[str] | None = None) -> int:
     server = ThreadingHTTPServer((args.host, args.port), make_handler(root, rerun))
     print(f"dashboard: http://{args.host}:{args.port}")
     try:
-        server.serve_forever()
+        with exit_on_signals():
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        kill_active_groups()  # reruns em threads: o worker tem sessão própria e não recebe o Ctrl-C do terminal
         server.server_close()
     return 0
 

@@ -15,9 +15,11 @@ A ordem é idempotente mesmo se este comando cair no meio: cada passo olha o est
 se a queda ocorre depois do `stage_failed/interrupted` e antes do `run_recovered`, a próxima execução vê a stage atual
 interrompida sem `run_recovered` posterior (pendência; um `stage_started` seguinte, de rerun, a encerra) e grava só o
 evento, com `cleaned` descritivo. Como o evento sai antes do unlink do lock legado, uma queda entre os dois deixa o
-lock; a próxima execução o remove e grava o evento de novo (duplicidade aceita, nunca perda). Marcar como falha uma stage que talvez tenha terminado sem registrar é
-aceitável: o rerun refaz, e o dry-run mostra antes. A stage `plan` não tem worktree durante a geração (só `staging/<n>`,
-preservado como evidência); a publicação do plano tem worktree e é tratada como qualquer outra.
+lock; a próxima execução o remove e grava o evento de novo (duplicidade aceita, nunca perda).
+
+Marcar como falha uma stage que talvez tenha terminado sem registrar é aceitável: o rerun refaz, e o dry-run mostra
+antes. A stage `plan` não tem worktree durante a geração (só `staging/<n>`, preservado como evidência); a publicação
+do plano tem worktree e é tratada como qualquer outra.
 
 Saídas: 0 ok (inclusive "nada a fazer"); 1 recusado ou falhou; 2 uso.
 """

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
+from script.process_group import run_group
+
 DEFAULT_TIMEOUT_S = 300
 PREGATE_FAILURE = "pregate-fail"
 
@@ -114,9 +116,7 @@ def run_pregate(commands: list[PregateCommand], worktree: Path) -> PregateResult
         argv = expand_files(command.argv, files)
         log.append(f"$ {shlex.join(argv)}\n")
         try:
-            result = subprocess.run(
-                argv, cwd=worktree, check=False, capture_output=True, text=True, timeout=command.timeout_s,
-            )
+            result = run_group(argv, cwd=worktree, timeout_s=command.timeout_s)
         except FileNotFoundError:
             log.append(f"pregate-fail: comando não encontrado: {argv[0]}\n")
             return PregateResult(False, "".join(log), 127)

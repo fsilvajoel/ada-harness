@@ -8,6 +8,9 @@ import re
 import subprocess
 from pathlib import Path, PureWindowsPath
 
+from script.process_group import run_group
+from script.run_lock import lock_inheritance
+
 
 class WorktreeError(RuntimeError):
     pass
@@ -19,6 +22,7 @@ def git(repo: Path, *args: str) -> str:
         check=False,
         capture_output=True,
         text=True,
+        pass_fds=lock_inheritance()[0],  # hook de commit que sobreviva ao pipeline segura o run.lock
     )
     if result.returncode != 0:
         raise WorktreeError((result.stderr or result.stdout).strip())
@@ -101,9 +105,7 @@ def _format_changed(worktree: Path, format_commands: list[list[str]], changed: l
     if not targets:
         return
     for command in format_commands:
-        result = subprocess.run(
-            [*command, *targets], cwd=worktree, check=False, capture_output=True, text=True, timeout=300
-        )
+        result = run_group([*command, *targets], cwd=worktree, timeout_s=300)
         # exit 1 = sobraram erros que não se corrigem sozinhos (eslint): o hook de commit é quem decide; >1 = falha real
         if result.returncode > 1:
             raise WorktreeError(f"{' '.join(command)} falhou: {(result.stderr or result.stdout).strip()}")
