@@ -18,6 +18,7 @@ from typing import Callable
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from script.attempt_manifest import ManifestError, run_dir
 from script.events import EventError, append_event, read_events
 from script.evidence import write_manifest
 from script.fallback import FALLBACK_ERRORS, resolve_executor
@@ -32,6 +33,7 @@ from script.pipeline import (
 )
 from script.pregate import PREGATE_FAILURE, PregateConfigError, parse_pregate, run_pregate as run_pregate_commands
 from script.project_config import get_str, load_config
+from script.run_lock import LockBusy, hold_run_lock
 from script.worktree import (
     WorktreeError,
     commit_attempt,
@@ -984,19 +986,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", choices=["read", "write"], default="write")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        result = run_configured_stage(
-            args.project_root,
-            run_id=args.run,
-            feature_id=args.feature,
-            stage=args.stage,
-            role=args.role,
-            request=args.request,
-            gate_name=args.gate,
-            allowed_paths=args.allowed_path,
-            skills=args.skill,
-            mode=args.mode,
-        )
-    except (EventError, StageRunnerError, TransitionError, ValueError, OSError, WorktreeError) as exc:
+        # Mesmo lock de run_feature/rerun: sem ele o recover_run trataria esta stage viva como interrompida.
+        with hold_run_lock(run_dir(args.project_root.resolve(), args.run, args.feature), "stage_runner"):
+            result = run_configured_stage(
+                args.project_root,
+                run_id=args.run,
+                feature_id=args.feature,
+                stage=args.stage,
+                role=args.role,
+                request=args.request,
+                gate_name=args.gate,
+                allowed_paths=args.allowed_path,
+                skills=args.skill,
+                mode=args.mode,
+            )
+    except (EventError, LockBusy, ManifestError, StageRunnerError, TransitionError, ValueError, OSError, WorktreeError) as exc:
         print(f"stage-runner: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result.__dict__, ensure_ascii=False))

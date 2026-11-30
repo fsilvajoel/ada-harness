@@ -60,6 +60,7 @@ from script.feature_contract import (
 from script.pipeline import TransitionError, finish_stage, replay, request_input, skip_stage, start_stage
 from script.plan_lint import lint_feature_plan
 from script.project_config import CONFIG_NAME, get_str, load_config
+from script.run_lock import LockBusy, hold_run_lock
 from script.sdd import SDDError, prepare_feature, validate_approval, validate_approved_chain
 from script.stage_runner import StageRunnerError, run_configured_stage
 from script.worktree import (
@@ -123,6 +124,11 @@ class FeatureRunner:
         self.sdd_dir = self.root / self.spec.sdd_dir / feature_id
         self.request_dir = Path(".harness") / "runs" / run_id / feature_id / "requests"
         self.contract_relative = f"{docs_dir}/plano/{feature_id}/contract.json"
+
+    def _recover_hint(self) -> str:
+        return (
+            f"python3 script/recover_run.py {self.root} --run {self.run_id} --feature {self.feature_id} --apply"
+        )
 
     # ---------- estado ----------
     def _state(self) -> dict[str, object]:
@@ -370,7 +376,9 @@ class FeatureRunner:
         if status in {"done", "skipped"}:
             return None
         if status == "running":
-            raise FeatureRunError(EXIT_BLOCKED, "stage plan ficou running; recuperação manual necessária")
+            raise FeatureRunError(
+                EXIT_BLOCKED, f"stage plan ficou running (processo interrompido); recupere com: {self._recover_hint()}"
+            )
         hashes = self._sdd_hashes()
         attempt = self._attempts(state, "plan") + 1
         if status == "failed" and not self.retry_failed:
@@ -525,6 +533,14 @@ class FeatureRunner:
 
     # ---------- driver ----------
     def run(self) -> int:
+        """Segura o `run.lock` do run/feature durante toda a execução (rerun e outro run_feature recusam)."""
+        try:
+            with hold_run_lock(self.run_dir, "run_feature"):
+                return self._run_locked()
+        except LockBusy as exc:
+            raise FeatureRunError(EXIT_BLOCKED, str(exc)) from exc
+
+    def _run_locked(self) -> int:
         code = self.run_plan()
         if code is not None:
             return code
@@ -537,7 +553,10 @@ class FeatureRunner:
             assert isinstance(stage, str)
             status = self._stage_status(state, stage)
             if status == "running":
-                raise FeatureRunError(EXIT_BLOCKED, f"stage {stage} ficou running; recuperação manual necessária")
+                raise FeatureRunError(
+                    EXIT_BLOCKED,
+                    f"stage {stage} ficou running (processo interrompido); recupere com: {self._recover_hint()}",
+                )
             if status == "needs_input":
                 _emit({"status": "needs_input", "stage": stage})
                 return EXIT_NEEDS_INPUT

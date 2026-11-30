@@ -27,6 +27,7 @@ from script.attempt_manifest import (
 from script.dashboard import RerunControl, main as dashboard_main, make_handler, status_payload
 from script.events import read_events
 from script.pipeline import replay
+from script.run_lock import LOCK_FILE, hold_run_lock, probe_run_lock
 from script.stage_runner import run_configured_stage
 
 RUN = "run-1"
@@ -136,7 +137,10 @@ def test_valid_rerun_creates_new_attempt_and_preserves_history(project: Path) ->
     assert manifest_file(project, 2).is_file()
     state = replay(RUN, FEATURE, events(project))
     assert state["current_stage"] == "refinement" and state["attempts"]["plan"] == 2
-    assert not (project / ".harness" / "runs" / RUN / FEATURE / LOCK_NAME).exists()
+    # O lock agora é flock: o arquivo run.lock permanece (nunca é apagado) e está livre.
+    base = project / ".harness" / "runs" / RUN / FEATURE
+    assert (base / LOCK_FILE).exists() and probe_run_lock(base) is None
+    assert not (base / LOCK_NAME).exists()
     assert git(project, "branch", "--show-current") in {"master", "main"}
 
 
@@ -188,9 +192,16 @@ def test_active_worktree_and_lock_block_rerun(project: Path) -> None:
     (stage_dir / "9").mkdir(parents=True)
     assert rerun_eligibility(project, RUN, FEATURE, "plan").reason == "há worktree ativa para a stage"
     (stage_dir / "9").rmdir()
-    lock = project / ".harness" / "runs" / RUN / FEATURE / LOCK_NAME
-    lock.write_text("1\n", encoding="utf-8")
-    assert rerun_eligibility(project, RUN, FEATURE, "plan").reason == "rerun já em andamento"
+    base = project / ".harness" / "runs" / RUN / FEATURE
+    # Só a existência do arquivo run.lock não bloqueia; vale o flock.
+    (base / LOCK_FILE).write_text("{}\n", encoding="utf-8")
+    assert rerun_eligibility(project, RUN, FEATURE, "plan").eligible
+    with hold_run_lock(base, "run_feature"):
+        reason = rerun_eligibility(project, RUN, FEATURE, "plan").reason
+        assert reason.startswith("execução já em andamento") and "run_feature" in reason
+        with pytest.raises(ManifestError, match="em andamento"):
+            rerun_stage(project, RUN, FEATURE, "plan", runner=lambda *a, **k: pytest.fail("não deveria rodar"))
+    assert rerun_eligibility(project, RUN, FEATURE, "plan").eligible
 
 
 def test_missing_run_and_invalid_ids_are_ineligible(project: Path) -> None:

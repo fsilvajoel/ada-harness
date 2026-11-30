@@ -778,3 +778,31 @@ def test_run_skips_disabled_stages_with_event(
     skipped = [e for e in events if e.get("event") == "stage_skipped"]
     assert {e.get("stage") for e in skipped} == {"refinement", "testReview", "mutation_e2e", "finalReview", "closing"}
     assert all("disabled-by-config" in str(e) for e in skipped)
+
+
+def test_run_feature_refuses_cleanly_when_run_lock_is_held(
+    project: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from script.run_lock import hold_run_lock
+
+    repo, control = project
+    base = repo / ".harness" / "runs" / RUN / FEATURE
+    with hold_run_lock(base, "rerun"):
+        code, summary = run(repo, capsys)
+    assert code == 1 and summary["status"] == "blocked" and "já em andamento" in str(summary["reason"])
+    assert calls(control) == []  # nenhum worker chamado
+    assert not (base / "events.jsonl").exists()
+
+
+def test_running_stage_message_points_to_recover_run_and_lock_is_released(
+    project: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from script.pipeline import start_stage
+    from script.run_lock import probe_run_lock
+
+    repo, control = project
+    base = repo / ".harness" / "runs" / RUN / FEATURE
+    start_stage(base / "events.jsonl", RUN, FEATURE, "plan", executor="fake", attempt=1)
+    code, summary = run(repo, capsys)
+    assert code == 1 and "recover_run.py" in str(summary["reason"]) and "--apply" in str(summary["reason"])
+    assert probe_run_lock(base) is None and (base / "run.lock").exists()
