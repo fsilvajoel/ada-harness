@@ -25,7 +25,8 @@ e o orquestrador só traz de volta o que está no escopo do papel.
   - `write_args`: argumentos do modo escrita. Liberam só escrita de arquivo; shell e memória continuam negados;
   - `output_jq` (opcional): filtro jq aplicado com `jq -rs` ao stdout para extrair a resposta final, quando a saída
     é JSON por linha. Sem ele, o stdout inteiro é a resposta;
-  - `usage_jq` (opcional): filtro jq (também `-rs`) que extrai o consumo da execução, gravado no registro;
+  - `usage_jq` (opcional): filtro jq (também `-rs`) que extrai o consumo da execução, gravado no registro
+    (convenção em [Consumo (`usage_jq`)](#consumo-usage_jq));
   - `roles`: papéis permitidos, separados por espaço (ex.: `"reviewer implementer"`). Papel fora da lista não vai
     para o trabalhador;
   - `max_attempts` (padrão 6) e `timeout_s`.
@@ -142,3 +143,30 @@ Em `stages.<etapa>` do `estado.json` ([formato](../workflow/feature-artefatos/es
 `attempts` (uma entrada por tentativa, com `usage` quando houver `usage_jq`, e resultado) e `escalation`. Na
 segunda opinião, o mesmo registro fica em `stages.<etapa>.secondOpinion`, junto com o `verdict` dela. O texto do
 briefing e da resposta não vai para o estado nem para o git (o relatório do reviewer vai para `revisao.md`).
+
+## Consumo (`usage_jq`)
+O filtro devolve um mapa JSON de contadores inteiros não negativos. Chaves aceitas:
+- prompt: `prompt_tokens`/`promptTokens` (convenção OpenAI: o total já inclui cache; o harness nunca soma cache por
+  cima) ou `input_tokens` (convenção Anthropic: exclui cache; o harness grava
+  `prompt_tokens = input_tokens + cache_creation_input_tokens + cache_read_input_tokens`);
+- saída: `completion_tokens`/`completionTokens`/`output_tokens`;
+- cache (subconjuntos do prompt): `cache_read_tokens`/`cache_read_input_tokens` e
+  `cache_write_tokens`/`cache_creation_input_tokens`. Cache maior que o prompt = `invalid-result`;
+- `cost_micro_usd`: custo informado pelo CLI em micro-USD (vai para `reported_cost_usd` nas métricas, separado da
+  estimativa; não é a fatura).
+
+`null` ou ausente = **desconhecido**: o campo é omitido, nunca vira zero (sem `input_tokens`, não há `prompt_tokens`
+parcial). Por isso não use `// 0` no filtro: ele transforma "não informado" em 0 e esconde a subcontagem. Negativo,
+bool, decimal e texto são inválidos.
+
+Exemplo para o Claude Code CLI (`claude -p --output-format json`; `cost_micro_usd` só se houver `total_cost_usd`):
+
+```
+.[0].usage as $u | {input_tokens: $u.input_tokens, output_tokens: $u.output_tokens, cache_creation_input_tokens: $u.cache_creation_input_tokens, cache_read_input_tokens: $u.cache_read_input_tokens, cost_micro_usd: (if .[0].total_cost_usd != null then (.[0].total_cost_usd * 1000000 | round) else null end)}
+```
+
+Custo estimado: `workers.<nome>.rates` aceita `prompt_per_1k`, `completion_per_1k`, `cache_read_per_1k` e
+`cache_write_per_1k` (moeda por 1k tokens). `prompt_per_1k` vale só para os tokens sem cache. Com tokens de cache e sem a
+taxa de cache correspondente, o custo estimado fica `null` ("sem taxa de cache"), nunca cobrado pela taxa cheia.
+
+Runs anteriores a esta convenção (filtro com `// 0`, sem cache) subcontam o prompt e não podem ser corrigidos.

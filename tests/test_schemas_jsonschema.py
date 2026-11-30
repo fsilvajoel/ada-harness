@@ -132,3 +132,13 @@ def test_feature_contract_matches_schema_and_linter(
     assert lint_contract(extra, config) != [] and errors_for("feature-contract", extra) != []
     missing = {k: v for k, v in contract.items() if k != "cardOrder"}
     assert lint_contract(missing, config) != [] and errors_for("feature-contract", missing) != []
+
+
+def test_engine_result_accepts_cache_fields_and_old_usage() -> None:
+    new = {"exit_code": 0, "output": "x", "usage": {
+        "prompt_tokens": 10, "completion_tokens": 2, "cache_read_tokens": 4, "cache_write_tokens": 1,
+        "cost_micro_usd": 99,
+    }}
+    assert errors_for("engine-result", new) == []
+    assert errors_for("engine-result", {"exit_code": 0, "output": "x", "usage": {"prompt_tokens": 1}}) == []
+    assert errors_for("engine-result", {"exit_code": 0, "output": "x", "usage": {"cache_read_tokens": -1}}) != []

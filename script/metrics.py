@@ -9,6 +9,11 @@ Regras de honestidade dos números:
 - custo só existe com taxa explícita (`workers.<nome>.rates.prompt_per_1k`/`completion_per_1k`) **e** consumo
   conhecido em todas as tentativas daquela engine; é sempre rotulado `estimate`. Caso contrário fica `null`
   com o motivo em `cost_unavailable`.
+- tokens de cache (`cache_read_tokens`/`cache_write_tokens`, subconjuntos de `prompt_tokens`) são cobrados pelas
+  taxas opcionais `cache_read_per_1k`/`cache_write_per_1k`; com tokens de cache e sem a taxa correspondente o custo
+  é `null` ("sem taxa de cache"), nunca a taxa cheia em silêncio;
+- `reported_cost_usd` é a soma do `cost_micro_usd` informado pelo CLI (campo separado da estimativa, não é a fatura);
+  `null` se alguma chamada de worker do grupo não o informou.
 """
 
 from __future__ import annotations
@@ -37,6 +42,18 @@ def _usage_known(usage: dict[str, Json]) -> bool:
     return any(type(usage.get(key)) is int for key in ("prompt_tokens", "completion_tokens"))
 
 
+def _add_known(total: int | None, value: int | None) -> int | None:
+    """Soma que preserva "nunca informado" como ``None``."""
+    return total if value is None else (total or 0) + value
+
+
+def _usage_partial(usage: dict[str, Json]) -> bool:
+    """Só entrada ou só saída informada: os tokens contam, mas o custo não é estimável (desconhecido ≠ zero)."""
+    return _usage_known(usage) and not all(
+        type(usage.get(key)) is int for key in ("prompt_tokens", "completion_tokens")
+    )
+
+
 def summarize_events(
     events: Iterable[dict[str, Json]],
     *,
@@ -48,6 +65,7 @@ def summarize_events(
     active_attempts: dict[tuple[str, int], datetime] = {}
     first_started: datetime | None = None
     last_finished: datetime | None = None
+    partial_engines: set[str] = set()
     prompt_tokens = 0
     completion_tokens = 0
     gate_failures = 0
@@ -99,6 +117,12 @@ def summarize_events(
                 record["events"] += 1
             if event_type == "attempt_result" and not _usage_known(usage):
                 record["usage_unknown"] += 1
+            if event_type == "attempt_result" and _usage_partial(usage):
+                partial_engines.add(engine)
+            for cache_key in ("cache_read_tokens", "cache_write_tokens"):
+                cache_value = usage.get(cache_key)
+                if type(cache_value) is int and cache_value > 0:
+                    record[cache_key] = record.get(cache_key, 0) + cache_value
 
         prompt = usage.get("prompt_tokens")
         completion = usage.get("completion_tokens")
@@ -131,25 +155,18 @@ def summarize_events(
     unpriced_engines: list[str] = []
     for engine, usage in engine_usage.items():
         rates = engine_rates.get(engine) if engine_rates is not None else None
-        if not isinstance(rates, dict) or usage["usage_unknown"]:
+        if not isinstance(rates, dict) or usage["usage_unknown"] or engine in partial_engines:
             # Sem taxa explícita ou com tentativa de consumo desconhecido: custo não é estimável (nunca 0).
             unpriced_engines.append(engine)
             continue
-        prompt_rate = rates.get("prompt_per_1k")
-        completion_rate = rates.get("completion_per_1k")
-        if (
-            type(prompt_rate) not in {int, float}
-            or type(completion_rate) not in {int, float}
-            or not math.isfinite(prompt_rate)
-            or not math.isfinite(completion_rate)
-            or prompt_rate < 0
-            or completion_rate < 0
-        ):
-            raise ValueError(f"taxas inválidas para engine {engine}")
-        cost_by_engine[engine] = (
-            usage["prompt_tokens"] * prompt_rate
-            + usage["completion_tokens"] * completion_rate
-        ) / 1000
+        priced = _price(
+            engine, rates, usage["prompt_tokens"], usage["completion_tokens"],
+            usage.get("cache_read_tokens", 0), usage.get("cache_write_tokens", 0),
+        )
+        if priced is None:
+            unpriced_engines.append(engine)
+            continue
+        cost_by_engine[engine] = priced
 
     total_cost: float | None = (
         sum(cost_by_engine.values()) if not unpriced_engines else None
@@ -181,6 +198,7 @@ def summarize_events(
 
 
 type Rates = dict[str, dict[str, float]]
+RATE_KEYS = frozenset({"prompt_per_1k", "completion_per_1k", "cache_read_per_1k", "cache_write_per_1k"})
 
 FAILURE_EVENTS = frozenset({"stage_failed", "needs_input"})
 FINISH_EVENTS = frozenset({"stage_passed", "stage_failed", "needs_input"})
@@ -228,8 +246,12 @@ class _Attempt:
     gate: str | None = None  # PASS | FAIL quando a stage executou gate
     worker_called: bool = False
     usage_known: bool = False
+    usage_partial: bool = False
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    cost_micro_usd: int | None = None
 
 
 @dataclass
@@ -249,8 +271,13 @@ class _Group:
     worker_calls: int = 0
     usage_known_attempts: int = 0
     usage_unknown_attempts: int = 0
+    usage_partial_attempts: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    cost_micro_total: int = 0
+    cost_unreported_calls: int = 0
     engines: set[str] = field(default_factory=set)
 
     def add(self, attempt: _Attempt) -> None:
@@ -272,10 +299,17 @@ class _Group:
             self.duration_seconds += max(0.0, (attempt.finished - attempt.started).total_seconds())
         if attempt.worker_called:
             self.worker_calls += 1
+            if attempt.cost_micro_usd is None:
+                self.cost_unreported_calls += 1
+            else:
+                self.cost_micro_total += attempt.cost_micro_usd
             if attempt.usage_known:
                 self.usage_known_attempts += 1
+                self.usage_partial_attempts += attempt.usage_partial
                 self.prompt_tokens += attempt.prompt_tokens
                 self.completion_tokens += attempt.completion_tokens
+                self.cache_read_tokens = _add_known(self.cache_read_tokens, attempt.cache_read_tokens)
+                self.cache_write_tokens = _add_known(self.cache_write_tokens, attempt.cache_write_tokens)
             else:
                 self.usage_unknown_attempts += 1
 
@@ -285,9 +319,16 @@ class _Group:
             "prompt_tokens": self.prompt_tokens if known else None,
             "completion_tokens": self.completion_tokens if known else None,
             "total_tokens": self.prompt_tokens + self.completion_tokens if known else None,
+            "cache_read_tokens": self.cache_read_tokens,
+            "cache_write_tokens": self.cache_write_tokens,
+            "reported_cost_usd": (
+                self.cost_micro_total / 1_000_000 if self.worker_calls and not self.cost_unreported_calls else None
+            ),
             "usage_known_attempts": self.usage_known_attempts,
             "usage_unknown_attempts": self.usage_unknown_attempts,
-            "usage_complete": self.worker_calls > 0 and self.usage_unknown_attempts == 0,
+            "usage_complete": (
+                self.worker_calls > 0 and not self.usage_unknown_attempts and not self.usage_partial_attempts
+            ),
         }
 
     def summary(self) -> dict[str, object]:
@@ -311,25 +352,66 @@ class _Group:
         }
 
 
-def _validate_rates(engine: str, rates: dict[str, float]) -> tuple[float, float]:
+def _validate_rates(engine: str, rates: dict[str, float]) -> tuple[float, float, float | None, float | None]:
     prompt_rate = rates.get("prompt_per_1k")
     completion_rate = rates.get("completion_per_1k")
     for value in (prompt_rate, completion_rate):
         if type(value) not in {int, float} or not math.isfinite(float(value)) or float(value) < 0:  # type: ignore[arg-type]
             raise ValueError(f"taxas inválidas para engine {engine}")
-    return float(prompt_rate), float(completion_rate)  # type: ignore[arg-type]
+    cache_rates: list[float | None] = []
+    for key in ("cache_read_per_1k", "cache_write_per_1k"):
+        value = rates.get(key)
+        if value is None:
+            cache_rates.append(None)
+        elif type(value) not in {int, float} or not math.isfinite(float(value)) or float(value) < 0:
+            raise ValueError(f"taxas inválidas para engine {engine}")
+        else:
+            cache_rates.append(float(value))
+    return float(prompt_rate), float(completion_rate), cache_rates[0], cache_rates[1]  # type: ignore[arg-type]
+
+
+NO_CACHE_RATE = "sem taxa de cache"
+
+
+def _price(
+    engine: str,
+    rates: dict[str, float],
+    prompt: int,
+    completion: int,
+    cache_read: int,
+    cache_write: int,
+) -> float | None:
+    """Custo estimado (moeda); `None` se há tokens de cache e falta a taxa correspondente."""
+    prompt_rate, completion_rate, read_rate, write_rate = _validate_rates(engine, rates)
+    if (cache_read and read_rate is None) or (cache_write and write_rate is None):
+        return None
+    plain = max(0, prompt - cache_read - cache_write)
+    return (
+        plain * prompt_rate
+        + cache_read * (read_rate or 0.0)
+        + cache_write * (write_rate or 0.0)
+        + completion * completion_rate
+    ) / 1000
 
 
 def _cost(group: _Group, engine: str, rates: Rates | None) -> tuple[float | None, str | None]:
     engine_rates = rates.get(engine) if rates is not None else None
     if not isinstance(engine_rates, dict):
         return None, "sem taxa configurada"
-    prompt_rate, completion_rate = _validate_rates(engine, engine_rates)
+    _validate_rates(engine, engine_rates)
     if group.worker_calls == 0:
         return None, "nenhuma chamada de worker"
     if group.usage_unknown_attempts:
         return None, f"consumo desconhecido em {group.usage_unknown_attempts} tentativa(s)"
-    return round((group.prompt_tokens * prompt_rate + group.completion_tokens * completion_rate) / 1000, 6), None
+    if group.usage_partial_attempts:
+        return None, f"consumo parcial em {group.usage_partial_attempts} tentativa(s)"
+    cost = _price(
+        engine, engine_rates, group.prompt_tokens, group.completion_tokens,
+        group.cache_read_tokens or 0, group.cache_write_tokens or 0,
+    )
+    if cost is None:
+        return None, NO_CACHE_RATE
+    return round(cost, 6), None
 
 
 def _attempts_from_log(events: list[dict[str, Json]]) -> tuple[list[_Attempt], list[dict[str, Json]], int]:
@@ -365,9 +447,15 @@ def _attempts_from_log(events: list[dict[str, Json]]) -> tuple[list[_Attempt], l
             usage = _usage(event)
             if _usage_known(usage):
                 attempt.usage_known = True
+                attempt.usage_partial = _usage_partial(usage)
                 prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
                 attempt.prompt_tokens = prompt if type(prompt) is int and prompt >= 0 else 0
                 attempt.completion_tokens = completion if type(completion) is int and completion >= 0 else 0
+                read, write = usage.get("cache_read_tokens"), usage.get("cache_write_tokens")
+                attempt.cache_read_tokens = read if type(read) is int and read >= 0 else None
+                attempt.cache_write_tokens = write if type(write) is int and write >= 0 else None
+            reported = usage.get("cost_micro_usd")
+            attempt.cost_micro_usd = reported if type(reported) is int and reported >= 0 else None
         elif kind in FINISH_EVENTS and key in open_attempts:
             attempt = open_attempts.pop(key)
             attempt.finished = _timestamp(event)
@@ -459,7 +547,7 @@ def rates_from_config(config: dict[str, object]) -> Rates:
             raw = worker["rates"]
             rates[str(name)] = {
                 key: value for key, value in raw.items()
-                if key in {"prompt_per_1k", "completion_per_1k"} and type(value) in {int, float}
+                if key in RATE_KEYS and type(value) in {int, float}
             }
     return rates
 

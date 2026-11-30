@@ -158,3 +158,15 @@ def test_status_payload_includes_committed_worktree_diff(tmp_path: Path) -> None
 
     remove_attempt_worktree(repo, worktree, delete_branch=True)
     remove_attempt_worktree(repo, no_op_worktree, delete_branch=True)
+
+
+def test_engine_rates_include_optional_cache_rates(tmp_path: Path) -> None:
+    from script.dashboard import _engine_rates
+
+    (tmp_path / "harness.project.yaml").write_text(
+        "cards_glob: docs/plano/*.yaml\nworkers:\n  w:\n    rates: {prompt_per_1k: 1, completion_per_1k: 2, cache_read_per_1k: 0.1}\n",
+        encoding="utf-8",
+    )
+    assert _engine_rates(tmp_path) == {
+        "w": {"prompt_per_1k": 1.0, "completion_per_1k": 2.0, "cache_read_per_1k": 0.1}
+    }

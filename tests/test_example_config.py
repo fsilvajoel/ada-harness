@@ -63,3 +63,29 @@ def test_every_contract_role_has_a_configured_worker() -> None:
     roles = {contract.planner_role, *(spec.role for spec in contract.stages.values() if spec.enabled)}
     for role in sorted(roles):
         assert executor_chain(config, role)
+
+
+def test_example_usage_jq_runs_with_jq_on_claude_json() -> None:
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if shutil.which("jq") is None:
+        pytest.skip("jq ausente")
+    match = re.search(r"^#   usage_jq: (.+)$", _example_text(), re.MULTILINE)
+    assert match is not None
+    expression = match.group(1)
+    assert "// 0" not in expression
+    claude = {"type": "result", "total_cost_usd": 0.0123, "usage": {
+        "input_tokens": 20, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 5000, "output_tokens": 300,
+    }}
+    done = subprocess.run(["jq", "-rs", expression], input=json.dumps(claude), capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == {
+        "input_tokens": 20, "output_tokens": 300, "cache_creation_input_tokens": 1000,
+        "cache_read_input_tokens": 5000, "cost_micro_usd": 12300,
+    }
+    bare = subprocess.run(["jq", "-rs", expression], input='{"type":"result"}', capture_output=True, text=True, check=True)
+    assert all(value is None for value in json.loads(bare.stdout).values())

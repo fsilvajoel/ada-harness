@@ -35,7 +35,13 @@ roles:
 # escopo do papel); max_steps limita as chamadas por execução.
 workers:
 # Preço opcional para estimativa (não define nem consulta a fatura real):
-#   rates: {prompt_per_1k: <custo>, completion_per_1k: <custo>}
+#   rates: {prompt_per_1k: <custo>, completion_per_1k: <custo>, cache_read_per_1k: <custo>, cache_write_per_1k: <custo>}
+# (moeda por 1k tokens; prompt_per_1k vale só para os tokens SEM cache. As duas taxas de cache são opcionais, mas com
+# consumo de cache registrado e sem a taxa o custo estimado fica null ("sem taxa de cache"). Runs gravados antes das
+# taxas/campos de cache subcontam o prompt: não dá para corrigi-los.)
+# usage_jq para o Claude Code CLI (`claude -p --output-format json`), SEM `// 0` (ausente = desconhecido, não zero);
+# cost_micro_usd só existe se total_cost_usd existir. Cole o filtro entre aspas simples no YAML:
+#   usage_jq: .[0].usage as $u | {input_tokens: $u.input_tokens, output_tokens: $u.output_tokens, cache_creation_input_tokens: $u.cache_creation_input_tokens, cache_read_input_tokens: $u.cache_read_input_tokens, cost_micro_usd: (if .[0].total_cost_usd != null then (.[0].total_cost_usd * 1000000 | round) else null end)}
   <nome>: {adapter: api-chat, base_url: "<url da API>", model: "<modelo>", key_env: <VARIAVEL_DA_CHAVE>, key_file: <arquivo de segredos>, quota_url: "<url da consulta de cota>", quota_remaining: "<caminho jq das requisições restantes>", quota_reserve: <folga mínima>, max_attempts: 6, timeout_s: <segundos>}
   <nome api-tools>: {adapter: api-tools, base_url: "<url da API>", model: "<modelo>", key_env: <VARIAVEL_DA_CHAVE>, key_file: <arquivo de segredos>, roles: "<papéis permitidos>", max_steps: 20, command_timeout_s: 600, max_attempts: 6, timeout_s: <segundos>}
   # Bash restrito (opcional, DESLIGADO por padrão; só no modo write): allowedBashCommands = padrões separados por vírgula
