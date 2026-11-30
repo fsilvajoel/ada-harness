@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from script.visual_review import PNG_SIGNATURE, run_visual_review, validate_visual_evidence
+from script.visual_review import PNG_SIGNATURE, VisualReviewResult, run_visual_review, validate_visual_evidence
 from tests.test_visual_review import visual_plan
 
 pytestmark = pytest.mark.visual_real
@@ -53,8 +53,8 @@ def site(tmp_path: Path) -> Iterator[str]:
         server.server_close()
 
 
-def run(tmp_path: Path, url: str, engine: str, expect: str, extra: str = ""):
-    config = {
+def run(tmp_path: Path, url: str, engine: str, expect: str, extra: str = "") -> VisualReviewResult:
+    config: dict[str, object] = {
         "visual_review": {
             "command": (
                 f"{sys.executable} {TOOL} --engine {engine} --url {{target}} --criterion {{criterion}} "

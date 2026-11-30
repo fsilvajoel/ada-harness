@@ -169,7 +169,7 @@ não usa `run_card.py`. O [workflow feature](workflow/feature.md) descreve os do
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # pytest, mypy, PyYAML, jsonschema
 .venv/bin/pip install -r requirements-visual.txt                         # opcional: Playwright (usa o chromium do sistema)
-.venv/bin/mypy                  # modo strict, configurado em mypy.ini (cobre script/)
+.venv/bin/mypy                  # modo strict, configurado em mypy.ini (cobre script/ e tests/)
 .venv/bin/python -m pytest -q
 ```
 

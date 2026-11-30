@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,7 @@ def commit(project: Path, message: str) -> None:
     git(project, "commit", "-q", "--allow-empty", "-m", message)
 
 
-def set_state(project: Path, stages: dict[str, object]) -> None:
+def set_state(project: Path, stages: Mapping[str, object]) -> None:
     folder = project / "plano" / "X1-F01"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "estado.json").write_text(json.dumps({"feature": "X1-F01", "stages": stages}), encoding="utf-8")
@@ -52,7 +53,7 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-DONE = {"plan": {"status": "done"}, "tests": {"status": "done"}, "implement": {"status": "done"}}
+DONE: dict[str, object] = {"plan": {"status": "done"}, "tests": {"status": "done"}, "implement": {"status": "done"}}
 
 
 def test_passes_when_state_follows_commits(project: Path) -> None:

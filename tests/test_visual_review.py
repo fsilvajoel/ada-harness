@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,7 @@ from script.pipeline import finish_stage, replay, start_stage
 from script.stage_runner import run_configured_stage
 from script.testing_policy import resolve_feature_gates, stage_policy
 from script.visual_review import (
+    VisualReviewResult,
     load_evidence_summaries,
     run_visual_review,
     sanitize_target,
@@ -100,7 +102,7 @@ def tool_config(tmp_path: Path, *, timeout_s: int = 10, mode: str = "ok") -> dic
     }
 
 
-def review(tmp_path: Path, plan: dict[str, object], config: dict[str, object]):
+def review(tmp_path: Path, plan: dict[str, object], config: Mapping[str, object]) -> VisualReviewResult:
     return run_visual_review(plan, config, feature_id="E1-F01", cwd=tmp_path, evidence_dir=tmp_path / "ev")
 
 
@@ -168,7 +170,7 @@ def test_missing_tool_config_fails_explicitly(tmp_path: Path) -> None:
 
 
 def test_missing_executable_fails(tmp_path: Path) -> None:
-    config = {"visual_review": {
+    config: dict[str, object] = {"visual_review": {
         "command": "ferramenta-inexistente-xyz {screenshot} {report}",
         "target": "http://localhost:1",
     }}
@@ -207,7 +209,9 @@ def test_dashboard_reads_visual_evidence(tmp_path: Path) -> None:
     start_stage(event_path, "run-1", "E1-F01", "plan")
     (tmp_path / "harness.project.yaml").write_text("cards_glob: docs/plano/*.yaml\n", encoding="utf-8")
     payload = status_payload(tmp_path)
-    run = payload["runs"][0]
+    runs = payload["runs"]
+    assert isinstance(runs, list)
+    run = runs[0]
     assert isinstance(run, dict)
     assert run["visual_reviews"][0]["criteria"][0]["criterion"] == "A1"
 

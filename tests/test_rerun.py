@@ -25,7 +25,7 @@ from script.attempt_manifest import (
     rerun_stage,
 )
 from script.dashboard import RerunControl, main as dashboard_main, make_handler, status_payload
-from script.events import read_events
+from script.events import Json, read_events
 from script.pipeline import replay
 from script.run_lock import LOCK_FILE, hold_run_lock, probe_run_lock
 from script.stage_runner import run_configured_stage
@@ -94,7 +94,17 @@ def first_run(repo: Path) -> bool:
     ).passed
 
 
-def events(repo: Path) -> list[dict[str, object]]:
+def as_map(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
+
+
+def as_list(value: object) -> list[object]:
+    assert isinstance(value, list)
+    return value
+
+
+def events(repo: Path) -> list[dict[str, Json]]:
     return read_events(repo / ".harness" / "runs" / RUN / FEATURE / "events.jsonl")
 
 
@@ -136,7 +146,8 @@ def test_valid_rerun_creates_new_attempt_and_preserves_history(project: Path) ->
     assert manifest_file(project, 1).read_bytes() == first
     assert manifest_file(project, 2).is_file()
     state = replay(RUN, FEATURE, events(project))
-    assert state["current_stage"] == "refinement" and state["attempts"]["plan"] == 2
+    attempts = as_map(state["attempts"])
+    assert state["current_stage"] == "refinement" and attempts["plan"] == 2
     # O lock agora é flock: o arquivo run.lock permanece (nunca é apagado) e está livre.
     base = project / ".harness" / "runs" / RUN / FEATURE
     assert (base / LOCK_FILE).exists() and probe_run_lock(base) is None
@@ -300,9 +311,10 @@ def test_http_valid_rerun_runs_from_persisted_state_after_restart(project: Path)
         assert status == 200 and result["passed"] is True and result["attempts"] == 2
         status, _ = post(port, VALID, token=control.token)
         assert status == 409
-    run = status_payload(project)["runs"][0]
-    assert [item["attempt"] for item in run["manifests"]] == [1, 2]
-    assert run["rerun"]["stage"] == "refinement" and run["rerun"]["eligible"] is False
+    run = as_map(as_list(status_payload(project)["runs"])[0])
+    assert [as_map(item)["attempt"] for item in as_list(run["manifests"])] == [1, 2]
+    rerun = as_map(run["rerun"])
+    assert rerun["stage"] == "refinement" and rerun["eligible"] is False
 
 
 def test_enable_rerun_refuses_non_loopback_bind(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
