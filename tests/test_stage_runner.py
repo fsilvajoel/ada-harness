@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -483,3 +484,16 @@ def test_retry_flag_parses_as_boolean() -> None:
     from script.project_config import parse_config_text
 
     assert parse_config_text("retry:\n  repair_from_previous: true\n")["retry"] == {"repair_from_previous": True}
+
+
+def test_stage_runner_help_runs_as_script_without_pythonpath(tmp_path: Path) -> None:
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "script" / "stage_runner.py"), "--help"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

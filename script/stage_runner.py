@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Callable
 
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from script.events import EventError, append_event, read_events
 from script.evidence import write_manifest
 from script.fallback import FALLBACK_ERRORS, resolve_executor

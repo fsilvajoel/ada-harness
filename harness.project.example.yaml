@@ -11,14 +11,16 @@ language:
   commits: en
 
 # Papel -> definição no adaptador da ferramenta (adapter/). O orquestrador é qualquer agente de IA.
+# `worker` é obrigatório em todo papel citado por uma stage ligada de `feature_contract` e no do planner; papel usado só
+# no fluxo manual (V1) pode ficar sem ele e segue com o `agent`.
 # `fallbacks` (opcional) lista workers alternativos, na ordem em que devem ser tentados após falha recuperável.
 roles:
   orchestrator: {agent: null}
-  planner: {agent: <definição do papel>}
-  refiner: {agent: <definição do papel>, worker: <nome do trabalhador cli-agent (opcional)>}
-  test-writer: {agent: <definição do papel>}
-  reviewer: {agent: <definição do papel>, second_opinion: <nome do trabalhador cli-agent ou api-tools (opcional)>}
-  implementer: {agent: <definição do papel>, worker: <nome do trabalhador (opcional)>}
+  planner: {agent: <definição do papel>, worker: <nome do trabalhador>}
+  refiner: {agent: <definição do papel>, worker: <nome do trabalhador>}
+  test-writer: {agent: <definição do papel>, worker: <nome do trabalhador>}
+  reviewer: {agent: <definição do papel>, worker: <nome do trabalhador>, second_opinion: <nome do trabalhador cli-agent ou api-tools (opcional)>}
+  implementer: {agent: <definição do papel>, worker: <nome do trabalhador>}
 # Rota opcional do worker (adapter/api-tools.md#roteamento-pelo-dispatchpy), por papel:
 #   worker_stages: [<etapa>, ...]  o worker só nessas etapas (dispatch.py --stage); fora delas, o agent
 #   worker_paths: [<prefixo>, ...] o worker só se todo allowedPath do cartão cair num prefixo (--allowed-path)
@@ -114,12 +116,12 @@ feature_contract:
   planner: {role: planner}
   stages:
     refinement:   {role: refiner, gate: verify, allowedPaths: ["docs/plano/{feature}/refinement.md"]}
-    tests:        {role: test-author, gate: verify, cards: test-author, allowedPaths: ["docs/plano/{feature}/tests.md"]}
+    tests:        {role: test-writer, gate: verify, cards: test-author, allowedPaths: ["docs/plano/{feature}/tests.md"]}
     testReview:   {role: reviewer, gate: verify, allowedPaths: ["docs/plano/{feature}/test-review.md"]}
     implement:    {role: implementer, gate: verify, cards: implement, allowedPaths: ["docs/plano/{feature}/implement.md"]}
     mutation_e2e: {role: reviewer, gate: verify, allowedPaths: ["docs/plano/{feature}/mutation.md"]}
     finalReview:  {role: reviewer, gate: verify, allowedPaths: ["docs/plano/{feature}/final-review.md"]}
-    closing:      {role: closer, gate: verify, allowedPaths: ["docs/plano/{feature}/closing.md"]}
+    closing:      {role: implementer, gate: verify, allowedPaths: ["docs/plano/{feature}/closing.md"]}
   # Núcleo mínimo plan -> tests -> implement: troque as 5 linhas acima (exceto tests e implement) por:
   #   refinement:   {enabled: false, reactivate_when: "feature com requisito ambíguo ou PRD sem critérios de aceite"}
   #   testReview:   {enabled: false, reactivate_when: "testes escritos por modelo fraco ou regra de domínio crítica"}

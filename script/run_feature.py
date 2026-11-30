@@ -426,7 +426,7 @@ class FeatureRunner:
     def _check_config(
         self, contract: dict[str, object], config: dict[str, object], state: dict[str, object] | None
     ) -> None:
-        """Hash por stage: stage passed fica congelada (só avisa); as demais bloqueiam se o recorte delas mudou."""
+        """Hash por stage: stage done ou skipped fica congelada (só avisa); as demais bloqueiam se o recorte delas mudou."""
         stages = contract["stages"]
         assert isinstance(stages, list)
         baseline = self._baseline(contract)
@@ -441,7 +441,7 @@ class FeatureRunner:
             if self._stage_hash(config, entry) == baseline.get(name):
                 continue
             status = self._stage_status(state, name) if state is not None else "pending"
-            if status in {"passed", "skipped"}:
+            if status in {"done", "skipped"}:
                 print(f"aviso: configuração de {name} mudou depois de {status}; stage congelada, nada refeito",
                       file=sys.stderr)
                 continue

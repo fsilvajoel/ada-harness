@@ -23,7 +23,7 @@ O api-chat tem executor próprio: `script/api_chat.py` (uma requisição, chave 
 
 ### Laço autônomo de cartão (`script/run_card.py`)
 
-Para cartões `test-author`/`implement` com worker api-chat (a Bia, sem ferramentas) ou api-tools (o Baidu, que grava sozinho no escopo): o script poupa tokens do Claude, que só lê o resultado curto.
+Para cartões `test-author`/`implement` com worker api-chat (sem ferramentas) ou api-tools (grava sozinho no escopo): o script poupa tokens do orquestrador, que só lê o resultado curto.
 - Respeita o roteamento: repassa ao `dispatch.py` `--stage` (`test-author` = `tests`, `implement` = `implement`) e um `--allowed-path` por `allowedPaths`, então `worker_stages` e `worker_paths` valem. Cartão que a rota manda para o agent = saída 2, sem rodar.
 - api-chat: o script faz o parse dos blocos e grava. api-tools: o worker grava; o script confere que só `allowedPaths` mudou (senão restaura tudo e devolve o erro), formata e roda os `checks`; a nova tentativa reenvia o pedido com o erro, sem o conteúdo dos arquivos.
 Comando: `python3 ~/code/harness-ada/script/run_card.py <raiz> --card <ID> [--max-attempts N] [--dry-run] [--keep-on-fail] [--log-dir PASTA]`
