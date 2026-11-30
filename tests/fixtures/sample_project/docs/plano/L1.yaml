@@ -1,0 +1,42 @@
+delivery: L1
+cards:
+  - id: L1-T01
+    title: Write the catalog search tests
+    kind: test-author
+    assignee: bia
+    refs: [PRD-001 RF-01, ADR-0001, docs/plano/convencoes.md]
+    dependsOn: []
+    allowedPaths: [src/catalog.test.ts]
+    checks: ['pnpm test']
+    done:
+      - the search tests fail before the implementation
+      - 'covers `RF-01` and L1-T02'
+    hints: [reuse the book builder helper]
+  - id: L1-T02
+    title: Implement the catalog search
+    kind: implement
+    assignee: alice
+    refs: [PRD-001 RF-01, RFC-001 §2]
+    dependsOn: [L1-T01]
+    allowedPaths: [src/catalog.ts]
+    done: [search by title and author passes]
+  - id: L1-T03
+    title: Add the ISBN validation
+    kind: implement
+    assignee: alice
+    refs: [PRD-001 RF-02, docs/plano/convencoes.md D1 D2]
+    dependsOn: [L1-T02]
+    allowedPaths: [src/isbn.ts]
+    done: [invalid ISBN is rejected]
+    hints: [checksum has ten or thirteen digits]
+  - id: L1-T04
+    title: Implement the loan renewal
+    kind: implement
+    assignee: alice
+    refs: [PRD-001 RF-03, ADR-0001]
+    dependsOn: []
+    allowedPaths: [src/loan.ts]
+    done: [a loan can be renewed once]
+features:
+  - {id: L1-F01, title: Catalog search, cards: [L1-T01, L1-T02, L1-T03]}
+  - {id: L1-F02, title: Loan renewal, cards: [L1-T04]}

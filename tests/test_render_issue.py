@@ -1,12 +1,10 @@
 """Testes do renderizador de issues (`script/render_issue.py`).
 
-Fixtures sintéticas em `tmp_path`; os testes com um projeto real (E7-F01, E4-F02 e D1) leem a raiz da variável de
-ambiente `ADA_TEST_PROJECT` (somente leitura) e são pulados sem ela.
+Fixtures sintéticas em `tmp_path` e o projeto fictício completo em `tests/fixtures/sample_project`.
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -19,15 +17,14 @@ from script.render_issue import (  # noqa: E402
     MAX_BODY,
     Context,
     RenderError,
+    build_context,
     main,
     mark,
     render_selected,
     resolve_ref,
     short_hash,
 )
-
-REAL = os.environ.get("ADA_TEST_PROJECT")
-real_project = pytest.mark.skipif(not REAL, reason="defina ADA_TEST_PROJECT com a raiz de um projeto real")
+from script.status import load_cards  # noqa: E402
 
 CARDS = """\
 delivery: X1
@@ -121,8 +118,8 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def feature(project: Path, **kwargs: object) -> str:
-    (issue,) = render_selected(project, feature="X1-F01", **kwargs)  # type: ignore[arg-type]
+def feature(project: Path, repo_url: str | None = None, branch: str = "main") -> str:
+    (issue,) = render_selected(project, feature="X1-F01", repo_url=repo_url, branch=branch)
     return issue.body
 
 
@@ -256,31 +253,62 @@ def test_deterministic(project: Path) -> None:
     assert feature(project) == feature(project)
 
 
-@real_project
-def test_real_feature_e7_f01() -> None:
-    assert REAL
-    (issue,) = render_selected(Path(REAL), feature="E7-F01", repo_url="https://github.com/o/r")
-    assert issue.title.startswith("[E7-F01]")
-    assert "E7-T01" in issue.body and "**RF-01**" in issue.body
+SAMPLE = Path(__file__).parent / "fixtures" / "sample_project"
+REPO = "https://github.com/o/r"
+
+
+def test_sample_multi_card_feature() -> None:
+    (issue,) = render_selected(SAMPLE, feature="L1-F01", repo_url=REPO)
+    assert issue.title == "[L1-F01] Catalog search"
+    for card in ("L1-T01", "L1-T02", "L1-T03"):
+        assert f"### {card} " in issue.body
+    assert "L1-T04" not in issue.body
+    assert "**RF-01** O leitor busca livros" in issue.body and "**RF-02**" in issue.body
+    assert "**RF-03**" not in issue.body
+    assert f"<!--t:{short_hash('Write the catalog search tests')}-->Write the catalog search tests<!--/t-->" in issue.body
     assert "<!--t:" in issue.body and len(issue.body) <= MAX_BODY + 1
+    assert f"[ADR-0001]({REPO}/blob/main/docs/adr/0001-armazenamento-em-arquivo.md)" in issue.body
+    assert f"[RFC-001 §2]({REPO}/blob/main/docs/rfc/RFC-001-busca.md)" in issue.body
+    assert f"- PRD: [docs/prd/PRD-001-biblioteca.md]({REPO}/blob/main/docs/prd/PRD-001-biblioteca.md)" in issue.body
+    assert f"[docs/plano/convencoes.md D1 D2]({REPO}/blob/main/docs/plano/convencoes.md)" in issue.body
+    assert f"![tela de busca]({REPO}/blob/main/docs/prd/telas/busca.png?raw=true)" in issue.body
+    assert issue.labels == ("entrega:L1",)
 
 
-@real_project
-def test_real_feature_e4_f02() -> None:
-    assert REAL
-    (issue,) = render_selected(Path(REAL), feature="E4-F02")
-    assert "E4-T04" in issue.body and "redact" in issue.body
+def test_sample_single_card_feature() -> None:
+    (issue,) = render_selected(SAMPLE, feature="L1-F02")
+    assert issue.title == "[L1-F02] Loan renewal"
+    assert "L1-T04" in issue.body and "L1-T01" not in issue.body
+    assert "**RF-03** O leitor renova" in issue.body and "redact" not in issue.body
+    assert "`renew(loanId: string): Loan`" in issue.body
 
 
-@real_project
-def test_real_defect_d1() -> None:
-    assert REAL
-    (issue,) = render_selected(Path(REAL), defect="D1")
-    assert "1e1" in issue.title and issue.labels == ("bug",)
+def test_sample_defect() -> None:
+    (issue,) = render_selected(SAMPLE, defect="D1", repo_url=REPO)
+    assert issue.title == "[D1] Renovação aceita prazo negativo"
+    assert issue.labels == ("bug",)
+    assert issue.body.startswith("<!-- ada-defeito:D1 -->")
+    assert "- obtido: renova com -3 dias" in issue.body
+    assert f"[docs/plano/L1-F02/plano.md]({REPO}/blob/main/docs/plano/L1-F02/plano.md)" in issue.body
+    assert "<!--t:" not in issue.body
 
 
-@real_project
-def test_real_everything_renders() -> None:
-    assert REAL
-    issues = render_selected(Path(REAL), everything=True)
-    assert {i.id for i in issues} >= {"E7-F01", "E4-F02", "D1"}
+def test_sample_everything_renders() -> None:
+    issues = render_selected(SAMPLE, everything=True)
+    assert {i.id for i in issues} == {"L1-F01", "L1-F02", "D1"}
+    assert {i.kind for i in issues} == {"feature", "defeito"}
+    assert all(len(i.body) <= MAX_BODY + 1 for i in issues)
+
+
+def test_sample_has_no_unresolved_refs() -> None:
+    cards, _ = load_cards(SAMPLE, "docs/plano/L*.yaml")
+    ctx = build_context(SAMPLE)
+    refs: list[str] = []
+    for card in cards.values():
+        card_refs = card.get("refs")
+        if isinstance(card_refs, list):
+            refs += [str(ref) for ref in card_refs]
+    assert len(refs) >= 8
+    for ref in refs:
+        assert resolve_ref(ctx, ref, "sample") is not None, ref
+    assert ctx.errors == []

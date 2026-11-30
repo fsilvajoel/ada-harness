@@ -143,7 +143,7 @@ Regras de arquitetura:
 ## Estado atual e limites
 
 - **Em código**: ondas 0 a 6 do [plano 2.0](EvolucaoAdaHarness2.0.md) concluídas. O driver de feature (`run_feature.py`)
-  existe e conduz SDD aprovado até `closing`. Suíte em 29/11: 452 passed e 7 skipped (4 pedem `ADA_TEST_PROJECT`;
+  existe e conduz SDD aprovado até `closing`. Suíte em 29/11: 452 passed e 7 skipped (4 eram de projeto real, hoje trocados pelo projeto fictício `tests/fixtures/sample_project`;
   3 pedem Playwright em Python).
 - **Validado em uso real**: pouco. O fluxo completo foi exercitado com worker fake e repositório temporário. O piloto
   com Claude real no projeto piloto (feature PORTAL-F01, 21 a 23/11) não concluiu nenhuma feature e parou em `implement`.
