@@ -32,6 +32,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -59,7 +60,7 @@ from script.feature_contract import (
 )
 from script.pipeline import TransitionError, finish_stage, replay, request_input, skip_stage, start_stage
 from script.plan_lint import lint_feature_plan
-from script.project_config import CONFIG_NAME, get_str, load_config
+from script.project_config import CONFIG_NAME, Config, get_str, load_config
 from script.run_lock import LockBusy, hold_run_lock
 from script.sdd import SDDError, prepare_feature, validate_approval, validate_approved_chain
 from script.stage_runner import StageRunnerError, run_configured_stage
@@ -98,6 +99,12 @@ class FeatureRunError(RuntimeError):
         self.code = code
 
 
+def _texts(value: object) -> list[str]:
+    if not isinstance(value, list):
+        raise TypeError("lista esperada no contrato")
+    return [str(item) for item in value]
+
+
 def _emit(payload: dict[str, object]) -> None:
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
 
@@ -111,7 +118,7 @@ class FeatureRunner:
         self.feature_id = feature_id
         self.retry_failed = retry_failed
         try:
-            self.config: dict[str, object] = load_config(self.root, required=True)
+            self.config: Config = load_config(self.root, required=True)
             self.spec = load_contract_config(self.config, feature_id)
         except (OSError, ValueError, TypeError) as exc:
             raise FeatureRunError(EXIT_USAGE, f"configuração inválida: {exc}") from exc
@@ -432,7 +439,7 @@ class FeatureRunner:
         return completed.stdout
 
     def _check_config(
-        self, contract: dict[str, object], config: dict[str, object], state: dict[str, object] | None
+        self, contract: dict[str, object], config: Mapping[str, object], state: dict[str, object] | None
     ) -> None:
         """Hash por stage: stage done ou skipped fica congelada (só avisa); as demais bloqueiam se o recorte delas mudou."""
         stages = contract["stages"]
@@ -457,13 +464,13 @@ class FeatureRunner:
                 EXIT_BLOCKED, f"{CONFIG_NAME} mudou no recorte da stage {name} desde a publicação do contrato"
             )
 
-    def _stage_hash(self, config: dict[str, object], entry: dict[str, object]) -> str:
+    def _stage_hash(self, config: Mapping[str, object], entry: dict[str, object]) -> str:
         return stage_config_sha256(
             self.root, config, stage=str(entry["stage"]), role=str(entry["role"]),
-            chain=[str(item) for item in entry["executorChain"]],  # type: ignore[union-attr]
+            chain=_texts(entry["executorChain"]),
             gate=str(entry["gate"]),
-            allowed_paths=[str(item) for item in entry["allowedPaths"]],  # type: ignore[union-attr]
-            skills=[str(item) for item in entry["skills"]],  # type: ignore[union-attr]
+            allowed_paths=_texts(entry["allowedPaths"]),
+            skills=_texts(entry["skills"]),
         )
 
     @property
@@ -486,7 +493,7 @@ class FeatureRunner:
             return None
         return {str(k): str(v) for k, v in hashes.items()}
 
-    def _save_baseline(self, contract: dict[str, object], config: dict[str, object]) -> None:
+    def _save_baseline(self, contract: dict[str, object], config: Mapping[str, object]) -> None:
         """Migração de run legado: com o hash global batendo, grava os hashes por stage uma única vez."""
         stages = contract["stages"]
         assert isinstance(stages, list)
@@ -584,10 +591,10 @@ class FeatureRunner:
                 role=str(entry["role"]),
                 request=self.root / str(request["path"]),
                 gate_name=str(entry["gate"]),
-                allowed_paths=[str(path) for path in entry["allowedPaths"]],  # type: ignore[union-attr]
-                skills=[str(skill) for skill in entry["skills"]],  # type: ignore[union-attr]
+                allowed_paths=_texts(entry["allowedPaths"]),
+                skills=_texts(entry["skills"]),
                 mode=str(entry["mode"]),
-                stub_paths=[str(path) for path in entry.get("stubPaths", [])],  # type: ignore[union-attr]
+                stub_paths=_texts(entry.get("stubPaths", [])),
             )
             if not result.passed:
                 _emit({"status": "failed", "stage": stage, "reason": result.reason,

@@ -14,6 +14,7 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -74,7 +75,7 @@ def sanitize_target(target: str) -> str:
     return urlunsplit((parts.scheme, host, parts.path, "", ""))
 
 
-def load_visual_config(config: dict[str, object]) -> VisualConfig:
+def load_visual_config(config: Mapping[str, object]) -> VisualConfig:
     raw = config.get("visual_review")
     if not isinstance(raw, dict):
         raise VisualReviewError("visual_review ausente em harness.project.yaml")
@@ -231,7 +232,7 @@ def _review_criterion(
 
 def run_visual_review(
     plan: dict[str, object],
-    config: dict[str, object],
+    config: Mapping[str, object],
     *,
     feature_id: str,
     cwd: Path,

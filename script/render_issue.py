@@ -119,6 +119,10 @@ def _map(value: object) -> dict[str, object]:
     return {str(k): v for k, v in value.items()} if isinstance(value, dict) else {}
 
 
+def _rows(value: object) -> list[Row]:
+    return [_map(item) for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
 def _strs(value: object) -> list[str]:
     return [str(item) for item in value] if isinstance(value, list) else []
 
@@ -527,8 +531,8 @@ def render_selected(
     cards, features = load_cards(root, cards_glob)
     load_states(root, cards_glob, features)
     status = compute(root)
-    rows = {str(_map(r)["id"]): _map(r) for r in status.get("features", []) if isinstance(r, dict)}  # type: ignore[attr-defined]
-    card_states = {str(_map(c)["id"]): str(_map(c)["state"]) for c in status.get("cards", []) if isinstance(c, dict)}  # type: ignore[attr-defined]
+    rows = {str(r["id"]): r for r in _rows(status.get("features"))}
+    card_states = {str(c["id"]): str(c["state"]) for c in _rows(status.get("cards"))}
     card_rows: dict[str, Row] = {cid: _map(card) for cid, card in cards.items()}
 
     if feature is not None and feature not in rows:

@@ -167,10 +167,14 @@ não usa `run_card.py`. O [workflow feature](workflow/feature.md) descreve os do
 ## Desenvolvimento do harness
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # pytest, PyYAML, jsonschema
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # pytest, mypy, PyYAML, jsonschema
 .venv/bin/pip install -r requirements-visual.txt                         # opcional: Playwright (usa o chromium do sistema)
+.venv/bin/mypy                  # modo strict, configurado em mypy.ini (cobre script/)
 .venv/bin/python -m pytest -q
 ```
+
+O CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) roda mypy e a suíte em todo PR e em cada push na `main`, com Playwright e Chromium
+instalados e `ADA_REQUIRE_OPTIONAL=1`.
 
 Em execução, o Harness só precisa de PyYAML e `git`; o resto é para os testes. Testes que usam `jsonschema`, Playwright ou Chromium são
 opcionais e ficam em skip se faltar a dependência; `ADA_REQUIRE_OPTIONAL=1` transforma o skip em falha.

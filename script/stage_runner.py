@@ -19,7 +19,7 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from script.attempt_manifest import ManifestError, run_dir
-from script.events import EventError, append_event, read_events
+from script.events import Event, EventError, append_event, read_events
 from script.evidence import write_manifest
 from script.fallback import FALLBACK_ERRORS, resolve_executor
 from script.pipeline import (
@@ -133,7 +133,7 @@ def _record_result(
     failure: str | None,
     usage: dict[str, int] | None,
 ) -> None:
-    event: dict[str, object] = {
+    event: Event = {
         "event": "attempt_result",
         "run_id": run_id,
         "feature_id": feature_id,
@@ -143,7 +143,7 @@ def _record_result(
         "failure_type": failure,
     }
     if usage is not None:
-        event["usage"] = usage
+        event["usage"] = {**usage}
     append_event(event_path, event)
 
 
@@ -205,10 +205,10 @@ def _record_evidence(
         "stage": stage,
         "executor": executor,
         "attempt": attempt,
-        "gate": manifest["gate"],
-        "status": manifest["status"],
-        "output": manifest["output"],
-        "output_sha256": manifest["output_sha256"],
+        "gate": str(manifest["gate"]),
+        "status": str(manifest["status"]),
+        "output": str(manifest["output"]),
+        "output_sha256": str(manifest["output_sha256"]),
     })
 
 
@@ -390,7 +390,7 @@ def run_stage(
                     "stage": stage,
                     "executor": executor,
                     "attempt": attempt,
-                    "output": pregate_manifest["output"],
+                    "output": str(pregate_manifest["output"]),
                 })
                 failure = PREGATE_FAILURE
         if failure is not None:
@@ -495,7 +495,7 @@ def run_stage(
     )
 
 
-def _config_map(config: dict[str, object], *keys: str) -> dict[str, object]:
+def _config_map(config: Mapping[str, object], *keys: str) -> dict[str, object]:
     node: object = config
     for key in keys:
         if not isinstance(node, dict):
@@ -791,7 +791,8 @@ def run_configured_stage(
     events = read_events(event_path)
     base_sha = latest_commit_sha(events, run_id, feature_id) or worktree_preflight(root)["base_sha"]
 
-    install_command = shlex.split(commands["install"]) if isinstance(commands.get("install"), str) else []
+    raw_install = commands.get("install")
+    install_command = shlex.split(raw_install) if isinstance(raw_install, str) else []
 
     # retry.repair_from_previous (padrão false): a tentativa seguinte parte do diff da anterior quando ela falhou por gate/commit.
     retry_config = _config_map(config, "retry")

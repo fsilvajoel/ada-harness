@@ -22,6 +22,7 @@ import argparse
 import json
 import math
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -153,15 +154,15 @@ def summarize_events(
 
     cost_by_engine: dict[str, float] = {}
     unpriced_engines: list[str] = []
-    for engine, usage in engine_usage.items():
+    for engine, totals in engine_usage.items():
         rates = engine_rates.get(engine) if engine_rates is not None else None
-        if not isinstance(rates, dict) or usage["usage_unknown"] or engine in partial_engines:
+        if not isinstance(rates, dict) or totals["usage_unknown"] or engine in partial_engines:
             # Sem taxa explícita ou com tentativa de consumo desconhecido: custo não é estimável (nunca 0).
             unpriced_engines.append(engine)
             continue
         priced = _price(
-            engine, rates, usage["prompt_tokens"], usage["completion_tokens"],
-            usage.get("cache_read_tokens", 0), usage.get("cache_write_tokens", 0),
+            engine, rates, totals["prompt_tokens"], totals["completion_tokens"],
+            totals.get("cache_read_tokens", 0), totals.get("cache_write_tokens", 0),
         )
         if priced is None:
             unpriced_engines.append(engine)
@@ -537,7 +538,7 @@ def load_event_logs(root: Path) -> list[list[dict[str, Json]]]:
     return logs
 
 
-def rates_from_config(config: dict[str, object]) -> Rates:
+def rates_from_config(config: Mapping[str, object]) -> Rates:
     rates: Rates = {}
     workers = config.get("workers")
     if not isinstance(workers, dict):

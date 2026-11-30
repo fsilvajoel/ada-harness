@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-import yaml  # type: ignore[import-untyped]
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -175,6 +175,10 @@ def _read_yaml(path: Path) -> dict[str, Json]:
     return _as_map(loaded)
 
 
+def _as_list(value: Json) -> list[Json]:
+    return value if isinstance(value, list) else []
+
+
 def _str_list(value: Json | object) -> list[str]:
     return [str(item) for item in value] if isinstance(value, list) else []
 
@@ -186,13 +190,13 @@ def load_cards(root: Path, cards_glob: str) -> tuple[dict[str, dict[str, Json]],
     for path in sorted(root.glob(cards_glob)):
         data = _read_yaml(path)
         delivery = str(data.get("delivery") or path.stem)
-        for raw in data.get("cards") or []:
+        for raw in _as_list(data.get("cards")):
             card = _as_map(raw)
             card_id = str(card.get("id", ""))
             if card_id:
                 card["delivery"] = delivery
                 cards[card_id] = card
-        for raw in data.get("features") or []:
+        for raw in _as_list(data.get("features")):
             item = _as_map(raw)
             fid = str(item.get("id", ""))
             if fid:
@@ -352,9 +356,9 @@ def compute(root: Path, now: datetime | None = None) -> JsonMap:
 
     blocked_by_status: dict[str, list[Json]] = {}
     for row in feature_rows:
-        block = row["blocked"]
-        if isinstance(block, dict):
-            blocked_by_status.setdefault(str(block["status"]), []).append(str(row["id"]))
+        row_block = row["blocked"]
+        if isinstance(row_block, dict):
+            blocked_by_status.setdefault(str(row_block["status"]), []).append(str(row["id"]))
     card_counts: dict[str, int] = {}
     for crow in card_rows:
         card_counts[str(crow["state"])] = card_counts.get(str(crow["state"]), 0) + 1

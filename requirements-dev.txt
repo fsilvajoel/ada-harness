@@ -1,3 +1,6 @@
 pytest==9.2.0
 PyYAML==6.0.3
 jsonschema==4.26.0
+mypy==2.4.1
+types-PyYAML==6.0.12.20261122
+types-jsonschema==4.26.0.20261006
