@@ -598,8 +598,8 @@ def test_implement_gate_change_does_not_invalidate_passed_tests(
     _edit(repo, "role: implementer\n      gate: verify", "role: implementer\n      gate: verify2")
     runner = _runner(repo)
     with pytest.raises(FeatureRunError, match="stage implement"):  # só a implement é invalidada, tests não
-        runner.verify_contract(_status(refinement="passed", tests="passed", testReview="passed"))
-    runner.verify_contract(_status(refinement="passed", tests="passed", testReview="passed", implement="passed"))
+        runner.verify_contract(_status(refinement="done", tests="done", testReview="done"))
+    runner.verify_contract(_status(refinement="done", tests="done", testReview="done", implement="done"))
 
 
 def test_tests_skill_change_invalidates_tests_unless_passed(
@@ -611,9 +611,9 @@ def test_tests_skill_change_invalidates_tests_unless_passed(
     (repo / "skill" / "foo" / "SKILL.md").write_text("---\nname: foo\ndescription: x\n---\nv2\n", encoding="utf-8")
     runner = _runner(repo)
     with pytest.raises(FeatureRunError, match="stage tests"):
-        runner.verify_contract(_status(refinement="passed"))
-    runner.verify_contract(_status(refinement="passed", tests="passed", testReview="passed", implement="skipped"))
-    # stage passed fica congelada: só aviso
+        runner.verify_contract(_status(refinement="done"))
+    runner.verify_contract(_status(refinement="done", tests="done", testReview="done", implement="skipped"))
+    # stage done fica congelada: só aviso
     assert "configuração de tests mudou" in capsys.readouterr().err
 
 
@@ -739,7 +739,7 @@ def test_disabling_a_stage_does_not_invalidate_passed_stages(
     to_contract(repo, capsys, control)
     _disable(repo, "tests")
     runner = _runner(repo)
-    runner.verify_contract(_status(tests="passed"))  # tests já passou: só aviso
+    runner.verify_contract(_status(tests="done"))  # tests já passou: só aviso
     with pytest.raises(FeatureRunError, match="stage tests"):
         runner.verify_contract(_status())
 
