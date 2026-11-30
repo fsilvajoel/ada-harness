@@ -15,7 +15,7 @@ from script.attempt_manifest import rerun_stage
 from script.events import Event, append_event
 from script.pipeline import finish_stage, start_stage
 from script.recover_run import recover
-from test_rerun import FEATURE, RUN, events, first_run, pass_gate, project  # noqa: F401  (fixture reutilizada)
+from tests.test_rerun import FEATURE, RUN, events, first_run, pass_gate, project  # noqa: F401  (fixture reutilizada)
 
 
 def base_dir(repo: Path) -> Path:
@@ -30,7 +30,7 @@ class Crash(RuntimeError):
     pass
 
 
-def recovered(repo: Path) -> list[dict[str, object]]:
+def recovered(repo: Path) -> list[Event]:
     return [e for e in events(repo) if e["event"] == "run_recovered"]
 
 

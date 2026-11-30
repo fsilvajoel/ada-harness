@@ -60,7 +60,7 @@ revisão visual) estão atendidos e testados com fakes. Resta:
 Fatos verificados em 28/11. Esta seção registra o que mudou depois de 21/11; o histórico acima não foi reescrito.
 
 - `main` em `95aeabc`. PRs #1 a #21 mescladas; nenhuma PR aberta.
-- Suíte em 28/11: **400 passed, 8 skipped**. Os 8 skips são: 4 de projeto real (depois trocados por `tests/fixtures/sample_project`) e 4 por falta de Playwright ou `jsonschema`.
+- Suíte em 28/11: **400 passed, 8 skipped**. Os 8 skips são: 4 que pedem `ADA_TEST_PROJECT` e 4 por falta de Playwright ou `jsonschema`.
 - Depois de 21/11 entraram melhorias vindas do piloto, entre elas:
   - #18: comandos bash permitidos ao worker;
   - #19: pregate local;
@@ -100,7 +100,7 @@ Fatos verificados em 29/11 na branch `feat/recover-run-and-usage`, criada da `ma
 - **Entrega da medição (não mesclada)**: a entrada do Claude passa a somar os tokens de cache; ausência é `null`,
   não zero; quatro taxas (prompt, completion, cache_read, cache_write por 1k); consumo parcial dá custo `null`;
   `reported_cost_usd` quando o worker informa o custo em todas as chamadas. Nenhuma medição real nova.
-- **Suíte em 29/11**: 452 passed e 7 skipped (4 eram de projeto real, depois trocados por `tests/fixtures/sample_project`; 3 pedem Playwright em Python).
+- **Suíte em 29/11**: 452 passed e 7 skipped (4 pedem `ADA_TEST_PROJECT`; 3 pedem Playwright em Python).
   `jsonschema` agora está instalado no venv.
 - **Passo "resolver o lock órfão" da retomada**: feito em código (ver entrega da recuperação acima).
 - **Segue aberto**:

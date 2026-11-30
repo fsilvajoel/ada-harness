@@ -24,7 +24,7 @@ Antes de editar:
 - Não há `.git/hooks` ativos, `.github/`, `pyproject.toml`, `requirements*.txt`, `pytest.ini` nem `conftest.py`.
 - `.venv`: pytest 9.2.0 e PyYAML 6.0.3 (usado, mas não declarado). **jsonschema e playwright ausentes.**
 - Sistema: `/usr/bin/chromium` 156.0.8078.79, `node` e `npx` disponíveis.
-- Suíte: **321 passed, 4 skipped** (os 4 skips são `tests/test_render_issue.py`, exigiam um projeto real, hoje trocado por `tests/fixtures/sample_project`).
+- Suíte: **321 passed, 4 skipped** (os 4 skips são `tests/test_render_issue.py`, exigem `ADA_TEST_PROJECT`).
 
 ## Guardrails obrigatórios
 
@@ -435,7 +435,7 @@ Problemas:
 
 Ao concluir os itens 6, 3, 4, 1 e 2:
 
-- `.venv/bin/python -m pytest -q`: passed ≥ 321 + novos, sem falhas; skips explicados (os 4 de projeto real já foram trocados + os
+- `.venv/bin/python -m pytest -q`: passed ≥ 321 + novos, sem falhas; skips explicados (4 de `ADA_TEST_PROJECT` + os
   opcionais).
 - Com as dependências opcionais e `ADA_REQUIRE_OPTIONAL=1`: zero skips de `visual_real` e `schema_real`.
 - `artifact_lint.py /home/debian/code/pilla --strict`: PASS; Pilla sem alteração (`git -C pilla status` limpo).
