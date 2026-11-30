@@ -79,7 +79,8 @@ Molde: [_modelo.md](_modelo.md).
   `run_feature`, `rerun` e a CLI avulsa `stage_runner.py` (sai com exit 2 se ocupado; `run_feature`, com exit 1).
   Recuperação explícita pós-crash: `recover_run.py <raiz> --run <id> --feature <ID> [--apply]`, dry-run por padrão.
   Com `--apply`, grava `stage_failed/interrupted`, remove worktree órfã (branch preservada), remove `rerun.lock`
-  legado órfão e grava `run_recovered`. Recusa com holder vivo; não mata worker filho que tenha sobrevivido;
+  legado órfão (por último, depois de gravar `run_recovered`; se o processo cair antes do evento, a próxima
+  execução o grava) e grava `run_recovered`. Recusa com holder vivo; não mata worker filho que tenha sobrevivido;
 - `dashboard.py`: visão local derivada do status/event log, com engine, tentativas, custo configurado, hashes de
   evidência, manifestos, elegibilidade de rerun, worktrees e paths/stat do diff. **Padrão somente leitura.**
   `--enable-rerun` (recusado fora de loopback) habilita `POST /api/rerun` com token aleatório por processo,
