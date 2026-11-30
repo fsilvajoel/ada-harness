@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Final
@@ -99,7 +100,7 @@ def _str_list(value: object, label: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def load_contract_config(config: dict[str, object], feature_id: str) -> ContractConfig:
+def load_contract_config(config: Mapping[str, object], feature_id: str) -> ContractConfig:
     section = config.get("feature_contract")
     if not isinstance(section, dict):
         raise ContractError("feature_contract ausente no harness.project.yaml")
@@ -169,7 +170,7 @@ def load_contract_config(config: dict[str, object], feature_id: str) -> Contract
     return ContractConfig(sdd_dir=str(sdd_dir), planner_role=planner_role, stages=stages)
 
 
-def executor_chain(config: dict[str, object], role: str) -> list[str]:
+def executor_chain(config: Mapping[str, object], role: str) -> list[str]:
     roles = config.get("roles")
     entry = roles.get(role) if isinstance(roles, dict) else None
     if not isinstance(entry, dict):
@@ -182,7 +183,7 @@ def executor_chain(config: dict[str, object], role: str) -> list[str]:
     return [primary, *fallbacks]
 
 
-def worker_timeout(config: dict[str, object], worker: str) -> int:
+def worker_timeout(config: Mapping[str, object], worker: str) -> int:
     workers = config.get("workers")
     entry = workers.get(worker) if isinstance(workers, dict) else None
     if not isinstance(entry, dict):
@@ -297,7 +298,7 @@ def _map(value: object) -> dict[str, object]:
 
 
 def stage_config_sha256(
-    project_root: Path, config: dict[str, object], *, stage: str, role: str, chain: list[str], gate: str,
+    project_root: Path, config: Mapping[str, object], *, stage: str, role: str, chain: list[str], gate: str,
     allowed_paths: list[str], skills: list[str],
 ) -> str:
     """SHA-256 só do que a stage consome: recorte do yaml, worker/fallbacks, gate e conteúdo das skills.
@@ -345,7 +346,7 @@ def build_contract(
     project_root: Path,
     *,
     feature_id: str,
-    config: dict[str, object],
+    config: Mapping[str, object],
     plan_path: Path,
     cards_path: Path,
     request_dir: Path,
@@ -497,7 +498,7 @@ def _card_order_errors(card_order: object) -> list[str]:
     return errors
 
 
-def lint_contract(contract: object, config: dict[str, object]) -> list[str]:
+def lint_contract(contract: object, config: Mapping[str, object]) -> list[str]:
     """Validação canônica do contrato contra o schema e a configuração atual."""
     if not isinstance(contract, dict):
         return ["contrato precisa ser mapa"]

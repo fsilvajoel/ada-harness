@@ -162,9 +162,10 @@ def lint_plan(
             errors.append("schemaVersion: esperado 2")
         if isinstance(sources, list) and not sources:
             errors.append("sources: feature precisa declarar ao menos uma fonte")
-        if isinstance(state.get("exemptSources"), list) and isinstance(sources, list):
+        exempt_sources = state.get("exemptSources")
+        if isinstance(exempt_sources, list) and isinstance(sources, list):
             exempt_files = {
-                item.get("file") for item in state["exemptSources"] if isinstance(item, dict)
+                item.get("file") for item in exempt_sources if isinstance(item, dict)
             }
             overlap = {
                 path for path in exempt_files if isinstance(path, str)

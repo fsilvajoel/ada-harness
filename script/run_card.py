@@ -43,6 +43,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -51,7 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import yaml  # type: ignore[import-untyped]
+import yaml
 
 from script.dispatch import WRITE_ROLES, DispatchError, default_system, resolve_worker
 from script.project_config import load_config
@@ -158,7 +159,9 @@ def load_card(root: Path, card_id: str, cards_file: Path | None) -> Card:
             if cards_file:
                 raise RunCardError(EXIT_USAGE, f"não consegui ler {path}: {exc}") from exc
             continue
-        cards = doc.get("cards") if isinstance(doc, dict) else None
+        if not isinstance(doc, dict):
+            continue
+        cards = doc.get("cards")
         for item in cards if isinstance(cards, list) else []:
             if isinstance(item, dict) and str(item.get("id")) == card_id:
                 return _build_card(path, doc, item)
@@ -233,7 +236,7 @@ def current_blocks(root: Path, paths: list[str]) -> str:
     return "\n".join(parts)
 
 
-def role_context(config: dict[str, object], role: str) -> list[str]:
+def role_context(config: Mapping[str, object], role: str) -> list[str]:
     section = config.get("role_context")
     return _str_list(section.get(role)) if isinstance(section, dict) else []
 
@@ -247,7 +250,7 @@ def card_yaml(card: Card) -> str:
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000)
 
 
-def build_head(root: Path, card: Card, config: dict[str, object]) -> str:
+def build_head(root: Path, card: Card, config: Mapping[str, object]) -> str:
     """Parte fixa do pedido (igual em todas as tentativas): cartão, plano, leitura, testes assinados."""
     out = ["# Cartão\n" + card_yaml(card)]
     context = list(dict.fromkeys(card.read_first + role_context(config, card.role)))
@@ -424,7 +427,7 @@ def run_checks(root: Path, checks: list[str], timeout: float, limit: int, log: P
     return None
 
 
-def format_command(config: dict[str, object], files: list[str]) -> str | None:
+def format_command(config: Mapping[str, object], files: list[str]) -> str | None:
     section = config.get("commands")
     template = section.get("format") if isinstance(section, dict) else None
     if not isinstance(template, str) or not template.strip():
@@ -643,7 +646,7 @@ def evaluate_tools(
     before: dict[str, FileSig],
     snap: ProjectSnapshot,
     adir: Path,
-    config: dict[str, object],
+    config: Mapping[str, object],
     timeout: float,
     limit: int,
     number: int,
@@ -787,7 +790,7 @@ def _evaluate(
     out_path: Path,
     adir: Path,
     snapshot: Snapshot,
-    config: dict[str, object],
+    config: Mapping[str, object],
     timeout: float,
     limit: int,
     number: int,

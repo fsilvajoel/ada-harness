@@ -83,10 +83,10 @@ def lint_card(
     elif strict and not checks:
         errors.append("checks: lista não vazia obrigatória")
 
-    if strict or not isinstance(card.get("done"), list):
+    raw_done = card.get("done")
+    if strict or not isinstance(raw_done, list):
         done = _text_list(card, "done")
     else:
-        raw_done = card["done"]
         legacy_done = all(
             isinstance(item, str) and item.strip()
             or isinstance(item, dict)
@@ -134,8 +134,8 @@ def lint_card(
             errors.append("budget: precisa ser mapa")
         elif strict:
             for name in ("attempts", "toolCalls", "minutes"):
-                value = budget.get(name)
-                if type(value) is not int or value < 1:
+                limit = budget.get(name)
+                if type(limit) is not int or limit < 1:
                     errors.append(f"budget.{name}: precisa ser inteiro positivo")
 
     generated = _text_list(card, "generatedPaths")

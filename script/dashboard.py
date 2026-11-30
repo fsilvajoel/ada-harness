@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from script.attempt_manifest import ManifestError, load_manifests, rerun_eligibility, rerun_stage
-from script.events import read_events
+from script.events import Event, read_events
 from script.metrics import summarize_events
 from script.pipeline import replay
 from script.project_config import load_config
@@ -50,7 +50,7 @@ def _worktree_snapshots(
     project_root: Path,
     run_id: str,
     feature_id: str,
-    events: list[dict[str, object]],
+    events: list[Event],
 ) -> list[dict[str, object]]:
     project_root = project_root.resolve()
     if not (project_root / ".git").exists():
@@ -141,6 +141,10 @@ def _worktree_snapshots(
     return snapshots
 
 
+def _number(value: object) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def _engine_rates(project_root: Path) -> dict[str, dict[str, float]]:
     config = load_config(project_root)
     workers = config.get("workers")
@@ -153,25 +157,22 @@ def _engine_rates(project_root: Path) -> dict[str, dict[str, float]]:
         worker_rates = worker.get("rates")
         if not isinstance(worker_rates, dict):
             continue
-        prompt = worker_rates.get("prompt_per_1k")
-        completion = worker_rates.get("completion_per_1k")
-        if (
-            type(prompt) in {int, float}
-            and type(completion) in {int, float}
-        ):
+        prompt = _number(worker_rates.get("prompt_per_1k"))
+        completion = _number(worker_rates.get("completion_per_1k"))
+        if prompt is not None and completion is not None:
             rates[name] = {
-                "prompt_per_1k": float(prompt),
-                "completion_per_1k": float(completion),
+                "prompt_per_1k": prompt,
+                "completion_per_1k": completion,
             }
             for key in ("cache_read_per_1k", "cache_write_per_1k"):
-                extra = worker_rates.get(key)
-                if type(extra) in {int, float}:
-                    rates[name][key] = float(extra)
+                extra = _number(worker_rates.get(key))
+                if extra is not None:
+                    rates[name][key] = extra
     return rates
 
 
-def load_events(project_root: Path) -> list[dict[str, object]]:
-    events: list[dict[str, object]] = []
+def load_events(project_root: Path) -> list[Event]:
+    events: list[Event] = []
     runs = project_root / ".harness" / "runs"
     if not runs.exists():
         return events
@@ -419,7 +420,9 @@ def make_handler(project_root: Path, rerun: RerunControl | None = None) -> type[
         def _rerun_request(self) -> tuple[int, dict[str, object]]:
             if rerun is None:
                 return 405, {"error": "rerun desabilitado (somente leitura)"}
-            port = self.server.server_address[1]
+            address = self.server.server_address
+            assert isinstance(address, tuple)
+            port = address[1]
             allowed_hosts = {f"{name}:{port}" for name in LOOPBACK_NAMES}
             host = self.headers.get("Host", "")
             if host not in allowed_hosts:

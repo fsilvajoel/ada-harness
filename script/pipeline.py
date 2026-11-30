@@ -182,7 +182,7 @@ def start_stage(
     state = replay(run_id, feature_id, events)
     if stage != state["current_stage"]:
         raise TransitionError(f"início fora de sequência: esperado {state['current_stage']}, recebido {stage}")
-    event: dict[str, object] = {
+    event: Event = {
         "event": "stage_started",
         "run_id": run_id,
         "feature_id": feature_id,
@@ -220,7 +220,7 @@ def finish_stage(
     if current.get("status") != "running":
         raise TransitionError(f"stage {stage} não está running")
 
-    event: dict[str, object] = {
+    event: Event = {
         "event": "stage_passed" if passed else "stage_failed",
         "run_id": run_id,
         "feature_id": feature_id,

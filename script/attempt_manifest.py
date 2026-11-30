@@ -14,12 +14,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Final
 
-from script.events import append_event, read_events
+from script.events import Event, append_event, read_events
 from script.pipeline import STAGES, latest_commit_sha, replay
 from script.run_lock import LEGACY_LOCK_FILE, LockBusy, hold_run_lock, legacy_lock_state, probe_run_lock
 
@@ -55,7 +56,7 @@ def manifest_path(root: Path, run_id: str, feature_id: str, stage: str, attempt:
     return run_dir(root, run_id, feature_id) / "evidence" / stage / str(attempt) / MANIFEST_NAME
 
 
-def secret_env_names(config: dict[str, object], executors: list[str]) -> list[str]:
+def secret_env_names(config: Mapping[str, object], executors: list[str]) -> list[str]:
     """Nomes (nunca valores) das variáveis de segredo dos executores da cadeia."""
     workers = config.get("workers")
     names: set[str] = set()
@@ -96,7 +97,7 @@ def write_attempt_manifest(
     skills: list[str],
     request: Path,
     base_sha: str,
-    config: dict[str, object],
+    config: Mapping[str, object],
 ) -> Path:
     root = root.resolve()
     path = manifest_path(root, run_id, feature_id, stage, attempt)
@@ -171,6 +172,17 @@ def validate_manifest(data: object) -> list[str]:
     return errors
 
 
+def _summary_order(summary: Mapping[str, object]) -> tuple[str, int]:
+    attempt = summary.get("attempt")
+    return str(summary.get("stage")), attempt if isinstance(attempt, int) else 0
+
+
+def _texts(value: object, label: str) -> list[str]:
+    if not isinstance(value, list):
+        raise ManifestError(f"manifesto inválido: {label}")
+    return [str(item) for item in value]
+
+
 def load_manifests(root: Path, run_id: str, feature_id: str) -> list[dict[str, object]]:
     """Resumo dos manifestos persistidos, com integridade conferida contra o event log."""
     base = run_dir(root, run_id, feature_id)
@@ -195,7 +207,7 @@ def load_manifests(root: Path, run_id: str, feature_id: str) -> list[dict[str, o
             for key in ("stage", "attempt", "executor", "role", "gate", "mode", "base_sha"):
                 summary[key] = data.get(key)
         summaries.append(summary)
-    summaries.sort(key=lambda item: (str(item.get("stage")), int(item.get("attempt") or 0)))
+    summaries.sort(key=_summary_order)
     return summaries
 
 
@@ -207,7 +219,7 @@ class Eligibility:
     manifest: dict[str, object] | None = None
 
 
-def _current_base(root: Path, events: list[dict[str, object]], run_id: str, feature_id: str) -> str:
+def _current_base(root: Path, events: list[Event], run_id: str, feature_id: str) -> str:
     from script.worktree import preflight
 
     return latest_commit_sha(events, run_id, feature_id) or preflight(root)["base_sha"]
@@ -315,6 +327,9 @@ def rerun_stage(
             if not check.eligible or check.manifest is None:
                 raise ManifestError(check.reason)
             manifest = check.manifest
+            request = manifest["request"]
+            if not isinstance(request, dict):
+                raise ManifestError("manifesto inválido: request")
             if runner is None:
                 from script.stage_runner import run_configured_stage
 
@@ -325,10 +340,10 @@ def rerun_stage(
                 feature_id=feature_id,
                 stage=stage,
                 role=str(manifest["role"]),
-                request=_resolve_request(root, str(manifest["request"]["path"])),
+                request=_resolve_request(root, str(request["path"])),
                 gate_name=str(manifest["gate"]),
-                allowed_paths=list(manifest["allowed_paths"]),
-                skills=list(manifest["skills"]),
+                allowed_paths=_texts(manifest["allowed_paths"], "allowed_paths"),
+                skills=_texts(manifest["skills"], "skills"),
                 mode=str(manifest["mode"]),
             )
     except LockBusy as exc:
