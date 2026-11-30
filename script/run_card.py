@@ -242,7 +242,7 @@ CARD_DROP: Final = ("assignee", "dependsOn", "budget", "protectedTests", "readFi
 
 
 def card_yaml(card: Card) -> str:
-    """Cartão sem o que não ajuda a Bia (responsável, dependências, orçamento, listas já enviadas à parte)."""
+    """Cartão sem o que não ajuda o worker (responsável, dependências, orçamento, listas já enviadas à parte)."""
     data = {k: v for k, v in card.data.items() if k not in CARD_DROP and v not in (None, [], {}, "")}
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000)
 
@@ -835,7 +835,7 @@ Não assina gates, não faz commit, não escreve no estado.json.
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Roda um cartão test-author/implement com o worker api-chat (Bia) ou api-tools (Baidu), com correção automática.",
+        description="Roda um cartão test-author/implement com o worker api-chat ou api-tools, com correção automática.",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

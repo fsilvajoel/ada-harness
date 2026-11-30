@@ -157,7 +157,7 @@ Regras de arquitetura:
 Dois fluxos coexistem. **V1**: o orquestrador (um agente de IA) segue o [workflow feature](workflow/feature.md) à mão e
 usa `script/run_card.py` para cartões `test-author`/`implement` avulsos, sem event log, sem commits e sem contrato.
 **2.0**: `run_feature.py` conduz a feature inteira pelo contrato, com worktree, evidência e commits em `harness/*`;
-não usa `run_card.py`. Os docs de workflow ainda descrevem o V1.
+não usa `run_card.py`. O [workflow feature](workflow/feature.md) descreve os dois; o [workflow defeito](workflow/defeito.md) segue o fluxo manual.
 
 ## Desenvolvimento do harness
 
