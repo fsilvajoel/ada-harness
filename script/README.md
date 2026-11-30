@@ -73,7 +73,13 @@ Molde: [_modelo.md](_modelo.md).
   base SHA e só os **nomes** das variáveis de segredo; o event log guarda o hash do manifesto. `rerun_eligibility`
   só libera a stage atual em `failed` com manifesto íntegro, config/request/base inalterados, sem worktree ativa e
   sem `rerun.lock`; `rerun_stage` refaz a tentativa a partir do manifesto (nova tentativa, histórico preservado).
-  Um `rerun.lock` órfão de crash mantém a stage inelegível até remoção manual (comportamento seguro);
+  O exclusivo por run/feature é o `flock` de `run.lock` (o kernel o libera em crash). `rerun.lock` legado órfão
+  e stage `running` após crash se resolvem com `recover_run.py`;
+- `run_lock.py` e `recover_run.py`: `run.lock` por run/feature (`flock`, nunca apagado). Seguram o lock
+  `run_feature`, `rerun` e a CLI avulsa `stage_runner.py` (sai com exit 2 se ocupado; `run_feature`, com exit 1).
+  Recuperação explícita pós-crash: `recover_run.py <raiz> --run <id> --feature <ID> [--apply]`, dry-run por padrão.
+  Com `--apply`, grava `stage_failed/interrupted`, remove worktree órfã (branch preservada), remove `rerun.lock`
+  legado órfão e grava `run_recovered`. Recusa com holder vivo; não mata worker filho que tenha sobrevivido;
 - `dashboard.py`: visão local derivada do status/event log, com engine, tentativas, custo configurado, hashes de
   evidência, manifestos, elegibilidade de rerun, worktrees e paths/stat do diff. **Padrão somente leitura.**
   `--enable-rerun` (recusado fora de loopback) habilita `POST /api/rerun` com token aleatório por processo,
@@ -81,6 +87,8 @@ Molde: [_modelo.md](_modelo.md).
   elegibilidade recalculada do disco; nenhum comando arbitrário é aceito;
 - `sdd.py`: validação e aprovação por hash da cadeia PRD/ADR/RFC, com publicação validada de plano e cartões V2;
 - `metrics.py`: consolidação de tokens, retries, duração, custo estimado (só com rates fornecidas), fallbacks e falhas. `build_report`/CLI `metrics.py <raiz> [--config harness.project.yaml]` gera relatório por feature e engine (1ª tentativa, retries, fallbacks, gates, duração); consumo desconhecido nunca vira zero e custo sem taxa ou com consumo desconhecido é `null`.
+  Tokens de cache (`cache_read_tokens`/`cache_write_tokens`) são cobrados pelas taxas `cache_read_per_1k` e
+  `cache_write_per_1k`; sem a taxa, o custo é `null`. Consumo parcial (só entrada ou só saída) também dá `null`.
 
 - `feature_contract.py`: monta e valida (`lint_contract`) o contrato versionado da feature
   (`docs/plano/<feature>/contract.json`, schema `schema/feature-contract.schema.json`): SHA-256 do SDD, plano,

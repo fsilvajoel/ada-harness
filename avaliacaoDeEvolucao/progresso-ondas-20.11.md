@@ -51,8 +51,9 @@ revisão visual) estão atendidos e testados com fakes. Resta:
    Suíte: 349 passed/4 skipped com `ADA_REQUIRE_OPTIONAL=1` e dependências instaladas (os 4 skips são anteriores e não opcionais); sem as opcionais, `test_visual_real` (7) e `test_schemas_jsonschema` (15) ficam em skip.
 4. Lock órfão de rerun após crash exige remoção manual. **Segue aberto em 28/11**: `rerun_stage` remove o `rerun.lock`
    no `finally` (`script/attempt_manifest.py`, l.322), mas após crash o arquivo fica; `script/recover_run.py`, previsto em
-   `Plano-Correcao-Lacunas-Ondas-3-6.md`, não existe no repositório.
-5. Engines sem `usage_jq` aparecem como consumo desconhecido; custo dessas engines fica indisponível.
+   `Plano-Correcao-Lacunas-Ondas-3-6.md`, não existe no repositório. **Fechada em código em 29/11** (ver seção abaixo).
+5. Engines sem `usage_jq` aparecem como consumo desconhecido; custo dessas engines fica indisponível. Segue valendo
+   em 29/11, com a medição corrigida (ver seção abaixo).
 
 ## Atualização de 28/11
 
@@ -85,3 +86,27 @@ Fatos verificados em 28/11. Esta seção registra o que mudou depois de 21/11; o
   3. comparar com `onda-0-baseline.md`.
 - **Aberto**: verificação dos commits intermediários da PR das ondas 3 a 6 (item 4 do `Plano-Correcao-Lacunas-Ondas-3-6.md`),
   sem evidência registrada.
+
+## Atualização de 29/11
+
+Fatos verificados em 29/11 na branch `feat/recover-run-and-usage`, criada da `main` em `64ef023`. Só a PR #22 está mesclada.
+
+- **PR #22 mesclada** na `main` (`64ef023`, 29/11): README reescrito e correções de inconsistências de documentação;
+  inclui a correção do bug em `run_feature.py`.
+- **Entrega da recuperação (não mesclada)**: `script/run_lock.py` (`flock` em `run.lock`, nunca apagado, liberado pelo
+  kernel em crash; só FS local), `script/recover_run.py` (dry-run por padrão; `--apply` recusa com holder vivo) e
+  `tests/test_run_lock.py` (15 testes, com SIGKILL real). `run_feature`, `rerun` e `stage_runner.py` seguram o lock;
+  o recheck de elegibilidade sob o lock fecha a corrida TOCTOU. Não exercitada em crash de run com engine real.
+- **Entrega da medição (não mesclada)**: a entrada do Claude passa a somar os tokens de cache; ausência é `null`,
+  não zero; quatro taxas (prompt, completion, cache_read, cache_write por 1k); consumo parcial dá custo `null`;
+  `reported_cost_usd` quando o worker informa o custo em todas as chamadas. Nenhuma medição real nova.
+- **Suíte em 29/11**: 452 passed e 7 skipped (4 pedem `ADA_TEST_PROJECT`; 3 pedem Playwright em Python).
+  `jsonschema` agora está instalado no venv.
+- **Passo "resolver o lock órfão" da retomada**: feito em código (ver entrega da recuperação acima).
+- **Segue aberto**:
+  - piloto suspenso desde 24/11;
+  - sandbox `ada-piloto` com `rates` (ainda não existe);
+  - o `usage_jq` do piloto usa `// 0`; na retomada, trocar pelo de `harness.project.example.yaml`. Runs antigos do
+    piloto não são recuperáveis para custo;
+  - medição real;
+  - commits intermediários das ondas 3 a 6.
