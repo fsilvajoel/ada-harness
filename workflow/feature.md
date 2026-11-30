@@ -113,7 +113,8 @@ Rode o mesmo comando de novo para retomar; stage concluída não é refeita.
 | Planner devolveu `questions.json` | 3 | Responder no SDD e reaprovar `prd`, `adr` e `rfc`; rodar de novo gera nova geração. |
 | Rascunhos válidos de plano e cartões | 3 | Revisar e aprovar os dois por hash com o comando que o JSON de saída mostra (`script/sdd.py approve plan <staging>/plan.json ... --reviewer <nome>` e o mesmo para `cards.yaml`); rodar de novo publica. |
 | Stage `failed` | 1 | Ler evidência e log, corrigir a causa e rodar com `--retry-failed`. Sem a flag, o driver não refaz. |
-| Stage `running` após crash | 1 | Recuperação manual do estado; o driver não segue sozinho. |
+| Stage `running` após crash | 1 | Rodar `script/recover_run.py <raiz> --run <id> --feature <ID>` (dry-run, não altera nada) e conferir a lista; se não houver worker filho vivo, rodar o mesmo com `--apply`; depois `run_feature.py ... --retry-failed` ou rerun. Recusa se houver holder vivo. Nunca automático. |
+| Outro processo segura o `run.lock` da feature | 1 | Esperar o outro terminar e rodar de novo. O arquivo não deve ser apagado: o kernel libera o lock quando o processo morre. |
 | SDD, `harness.project.yaml`, plano, cartões ou request mudaram desde o contrato | 1 | A verificação antes de cada stage bloqueia sem chamar worker. No `harness.project.yaml`, só conta mudança no recorte de alguma stage; em stage concluída (`done`) ou `skipped`, que fica congelada, ela gera aviso, não bloqueio. |
 | Feature concluída | 0 | Revisar a última branch `harness/*` (vem no JSON `done`) e mesclar. O harness não mescla. |
 

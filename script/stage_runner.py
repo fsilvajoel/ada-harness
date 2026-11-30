@@ -18,6 +18,7 @@ from typing import Callable
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from script.attempt_manifest import ManifestError, run_dir
 from script.events import EventError, append_event, read_events
 from script.evidence import write_manifest
 from script.fallback import FALLBACK_ERRORS, resolve_executor
@@ -32,6 +33,7 @@ from script.pipeline import (
 )
 from script.pregate import PREGATE_FAILURE, PregateConfigError, parse_pregate, run_pregate as run_pregate_commands
 from script.project_config import get_str, load_config
+from script.run_lock import LockBusy, hold_run_lock
 from script.worktree import (
     WorktreeError,
     commit_attempt,
@@ -502,6 +504,40 @@ def _config_map(config: dict[str, object], *keys: str) -> dict[str, object]:
     return node if isinstance(node, dict) else {}
 
 
+def _first_counter(counters: Mapping[str, int], names: tuple[str, ...]) -> int | None:
+    return next((counters[name] for name in names if name in counters), None)
+
+
+def _normalize_usage(counters: Mapping[str, int], usage: dict[str, int]) -> str | None:
+    """Normaliza contadores do worker para prompt/completion (+ cache e custo informados). Devolve erro ou None.
+
+    Convenção OpenAI (`prompt_tokens`): o total já inclui cache; nunca se soma cache por cima.
+    Convenção Anthropic (`input_tokens`): exclui cache; prompt = input + cache_creation + cache_read.
+    Contador ausente/null = desconhecido: fica de fora, nunca vira zero nem total parcial.
+    """
+    cache_read = _first_counter(counters, ("cache_read_tokens", "cache_read_input_tokens"))
+    cache_write = _first_counter(counters, ("cache_write_tokens", "cache_creation_input_tokens"))
+    prompt = _first_counter(counters, ("prompt_tokens", "promptTokens"))
+    if prompt is None:
+        input_tokens = counters.get("input_tokens")
+        if input_tokens is not None:
+            prompt = input_tokens + (cache_read or 0) + (cache_write or 0)
+    if prompt is not None:
+        usage["prompt_tokens"] = prompt
+        if (cache_read or 0) + (cache_write or 0) > prompt:
+            return "worker metadata usage: tokens de cache excedem prompt_tokens"
+        if cache_read is not None:
+            usage["cache_read_tokens"] = cache_read
+        if cache_write is not None:
+            usage["cache_write_tokens"] = cache_write
+    completion = _first_counter(counters, ("completion_tokens", "completionTokens", "output_tokens"))
+    if completion is not None:
+        usage["completion_tokens"] = completion
+    if "cost_micro_usd" in counters:
+        usage["cost_micro_usd"] = counters["cost_micro_usd"]
+    return None
+
+
 def _worker_usage(
     meta_path: Path,
     *,
@@ -530,19 +566,19 @@ def _worker_usage(
             return None, "invalid-result", "worker metadata usage não é JSON válido"
     if raw_usage is not None and not isinstance(raw_usage, dict):
         return None, "invalid-result", "worker metadata usage precisa ser mapa"
-    if isinstance(raw_usage, dict) and any(
-        not isinstance(key, str) or type(value) is not int or value < 0
-        for key, value in raw_usage.items()
-    ):
-        return None, "invalid-result", "worker metadata usage contém contador inválido"
     if isinstance(raw_usage, dict):
-        for target, names in (
-            ("prompt_tokens", ("prompt_tokens", "promptTokens", "input_tokens")),
-            ("completion_tokens", ("completion_tokens", "completionTokens", "output_tokens")),
+        # null = contador desconhecido (equivale a ausente); negativo, bool, float e texto são inválidos.
+        if any(
+            not isinstance(key, str) or (value is not None and (type(value) is not int or value < 0))
+            for key, value in raw_usage.items()
         ):
-            value = next((raw_usage.get(name) for name in names if name in raw_usage), None)
-            if value is not None:
-                usage[target] = value
+            return None, "invalid-result", "worker metadata usage contém contador inválido"
+        counters: dict[str, int] = {
+            key: value for key, value in raw_usage.items() if type(value) is int
+        }
+        error_text = _normalize_usage(counters, usage)
+        if error_text is not None:
+            return None, "invalid-result", error_text
     failure = {
         "config": "configuration",
         "no-key": "no-key",
@@ -984,19 +1020,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", choices=["read", "write"], default="write")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        result = run_configured_stage(
-            args.project_root,
-            run_id=args.run,
-            feature_id=args.feature,
-            stage=args.stage,
-            role=args.role,
-            request=args.request,
-            gate_name=args.gate,
-            allowed_paths=args.allowed_path,
-            skills=args.skill,
-            mode=args.mode,
-        )
-    except (EventError, StageRunnerError, TransitionError, ValueError, OSError, WorktreeError) as exc:
+        # Mesmo lock de run_feature/rerun: sem ele o recover_run trataria esta stage viva como interrompida.
+        with hold_run_lock(run_dir(args.project_root.resolve(), args.run, args.feature), "stage_runner"):
+            result = run_configured_stage(
+                args.project_root,
+                run_id=args.run,
+                feature_id=args.feature,
+                stage=args.stage,
+                role=args.role,
+                request=args.request,
+                gate_name=args.gate,
+                allowed_paths=args.allowed_path,
+                skills=args.skill,
+                mode=args.mode,
+            )
+    except (EventError, LockBusy, ManifestError, StageRunnerError, TransitionError, ValueError, OSError, WorktreeError) as exc:
         print(f"stage-runner: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result.__dict__, ensure_ascii=False))

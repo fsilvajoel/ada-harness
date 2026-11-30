@@ -98,6 +98,9 @@ def replay(run_id: str, feature_id: str, events: list[Event]) -> dict[str, objec
             stage_state["status"] = "skipped"
             state["current_stage"] = NEXT_STAGE[stage]
             continue
+        if kind == "run_recovered":
+            # Informativo (script/recover_run.py): a transição de estado é o `stage_failed` gravado antes dele.
+            continue
         if kind not in {"stage_passed", "stage_failed", "needs_input"}:
             continue
         if stage != current or stage_state["status"] != "running":

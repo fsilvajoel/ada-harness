@@ -153,3 +153,66 @@ def test_report_has_no_prompt_or_reason_text_and_cli_reads_runs(tmp_path: Path, 
     parsed = json.loads(output)
     assert parsed["engines"]["alpha"]["estimated_cost"] == 2.2
     assert parsed["engines"]["beta"]["estimated_cost"] is None
+
+
+_CACHE_USAGE: dict[str, Json] = {
+    "prompt_tokens": 6000, "completion_tokens": 300, "cache_read_tokens": 4000, "cache_write_tokens": 1000,
+    "cost_micro_usd": 12000,
+}
+_ALL_RATES = {
+    "prompt_per_1k": 3.0, "completion_per_1k": 15.0, "cache_read_per_1k": 0.3, "cache_write_per_1k": 3.75,
+}
+
+
+def _cache_log(second_usage: dict[str, Json]) -> list[Event]:
+    events = _attempt("implement", "alpha", 1, 0, 2, passed=False, usage=_CACHE_USAGE, failure_type="gate-fail")
+    events += _attempt("implement", "alpha", 2, 2, 4, passed=True, usage=second_usage)
+    return events
+
+
+def test_cache_cost_exact_with_four_rates_and_retries_summed() -> None:
+    report = build_report([_cache_log(_CACHE_USAGE)], engine_rates={"alpha": _ALL_RATES})
+    alpha = report["engines"]["alpha"]  # type: ignore[index]
+    assert alpha["cache_read_tokens"] == 8000 and alpha["cache_write_tokens"] == 2000
+    assert alpha["prompt_tokens"] == 12000
+    # (12000-8000-2000)*3 + 8000*0.3 + 2000*3.75 + 600*15 = 6000+2400+7500+9000 = 24900 / 1000
+    assert alpha["estimated_cost"] == 24.9
+    assert alpha["reported_cost_usd"] == 0.024
+    summary = summarize_events(_cache_log(_CACHE_USAGE), engine_rates={"alpha": _ALL_RATES})
+    assert summary["estimated_cost"] == 24.9
+
+
+def test_cache_tokens_without_cache_rate_give_null_with_reason() -> None:
+    rates = {"alpha": {"prompt_per_1k": 3.0, "completion_per_1k": 15.0}}
+    report = build_report([_cache_log(_CACHE_USAGE)], engine_rates=rates)
+    alpha = report["engines"]["alpha"]  # type: ignore[index]
+    assert alpha["estimated_cost"] is None
+    assert alpha["cost_unavailable"] == "sem taxa de cache"
+    assert summarize_events(_cache_log(_CACHE_USAGE), engine_rates=rates)["estimated_cost"] is None
+
+
+def test_reported_cost_null_when_any_attempt_omits_it() -> None:
+    partial: dict[str, Json] = {"prompt_tokens": 10, "completion_tokens": 1}
+    report = build_report([_cache_log(partial)], engine_rates={"alpha": _ALL_RATES})
+    assert report["engines"]["alpha"]["reported_cost_usd"] is None  # type: ignore[index]
+
+
+def test_old_log_without_cache_fields_is_unchanged() -> None:
+    rates = {"alpha": {"prompt_per_1k": 0.5, "completion_per_1k": 1.0}}
+    report = build_report([_log()], engine_rates=rates)
+    alpha = report["engines"]["alpha"]  # type: ignore[index]
+    assert alpha["estimated_cost"] == 2.2
+    assert alpha["cache_read_tokens"] is None
+    assert alpha["reported_cost_usd"] is None
+    assert "cache_read_tokens" not in summarize_events(_log(), engine_rates=rates)["engine_usage"]["alpha"]  # type: ignore[index]
+
+
+def test_partial_usage_never_becomes_a_cheaper_cost() -> None:
+    rates = {"alpha": {"prompt_per_1k": 1.0, "completion_per_1k": 1.0}}
+    events = _attempt("plan", "alpha", 1, 0, 2, passed=True, usage={"completion_tokens": 200}, gate=None)
+    alpha = build_report([events], engine_rates=rates)["engines"]["alpha"]  # type: ignore[index]
+    assert alpha["completion_tokens"] == 200
+    assert alpha["usage_complete"] is False
+    assert alpha["estimated_cost"] is None
+    assert "parcial" in alpha["cost_unavailable"]
+    assert summarize_events(events, engine_rates=rates)["estimated_cost"] is None

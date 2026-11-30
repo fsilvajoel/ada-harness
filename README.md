@@ -143,15 +143,20 @@ Regras de arquitetura:
 ## Estado atual e limites
 
 - **Em código**: ondas 0 a 6 do [plano 2.0](EvolucaoAdaHarness2.0.md) concluídas. O driver de feature (`run_feature.py`)
-  existe e conduz SDD aprovado até `closing`. Suíte em 28/11: 400 passed e 8 skipped (testes opcionais ficam em skip sem dependência).
+  existe e conduz SDD aprovado até `closing`. Suíte em 29/11: 452 passed e 7 skipped (4 pedem `ADA_TEST_PROJECT`;
+  3 pedem Playwright em Python).
 - **Validado em uso real**: pouco. O fluxo completo foi exercitado com worker fake e repositório temporário. O piloto
   com Claude real no projeto piloto (feature PORTAL-F01, 21 a 23/11) não concluiu nenhuma feature e parou em `implement`.
   Uso em projeto real suspenso desde 24/11.
-- **Custo**: ainda não medido; sem taxas em `workers.<nome>.rates` ou sem `usage_jq` o custo é `null`.
-  Não há recomendação de troca de engine nem afirmação de economia de tokens.
-- **Limites conhecidos**: `rerun.lock` órfão após crash exige remoção manual; stage que fica `running` após crash
-  bloqueia o driver e exige recuperação manual; o planner usa só o worker primário e roda
-  fora de worktree (proteção por raiz limpa e lista fechada de arquivos); nada é mesclado automaticamente.
+- **Custo**: ainda não medido. Sem taxas em `workers.<nome>.rates` ou sem `usage_jq` o custo é `null`. A entrada do Claude soma os
+  tokens de cache; consumo ausente é `null`, não zero, e consumo parcial (só entrada ou só saída) também dá `null`.
+  As taxas (prompt, completion, cache_read e cache_write por 1k) são preenchidas pelo dono do projeto. Nenhuma
+  rodada nova foi feita. Não há recomendação de troca de engine nem afirmação de economia de tokens.
+- **Limites conhecidos**: stage que fica `running` após crash bloqueia o driver até o comando explícito
+  `recover_run.py <raiz> --run <id> --feature <ID> --apply`; a recuperação nunca é automática, e o comando não mata
+  worker filho que tenha sobrevivido ao pai. A recuperação foi testada com SIGKILL em teste, não em crash de run com
+  engine real. O lock (`flock`) só vale em disco local. O planner usa só o worker primário e roda fora de worktree (proteção por raiz limpa e lista fechada de
+  arquivos); nada é mesclado automaticamente.
 - Detalhes e evidências por onda: [progresso-ondas-20.11.md](avaliacaoDeEvolucao/progresso-ondas-20.11.md).
 
 Dois fluxos coexistem. **V1**: o orquestrador (um agente de IA) segue o [workflow feature](workflow/feature.md) à mão e

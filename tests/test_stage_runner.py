@@ -497,3 +497,45 @@ def test_stage_runner_help_runs_as_script_without_pythonpath(tmp_path: Path) -> 
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def _usage_of(tmp_path: Path, usage: object) -> tuple[dict[str, int] | None, str | None, str | None]:
+    metadata = tmp_path / "engine-meta.json"
+    metadata.write_text(json.dumps({"exit_code": 0, "status": "ok", "usage": usage}), encoding="utf-8")
+    return _worker_usage(metadata, exit_code=0)
+
+
+def test_usage_anthropic_convention_sums_cache_into_prompt(tmp_path: Path) -> None:
+    usage, failure, _ = _usage_of(tmp_path, {
+        "input_tokens": 20, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 5000,
+        "output_tokens": 300, "cost_micro_usd": 12300,
+    })
+    assert failure is None
+    assert usage == {
+        "prompt_tokens": 6020, "cache_read_tokens": 5000, "cache_write_tokens": 1000,
+        "completion_tokens": 300, "cost_micro_usd": 12300,
+    }
+
+
+def test_usage_openai_convention_never_adds_cache_on_top(tmp_path: Path) -> None:
+    usage, _, _ = _usage_of(tmp_path, {
+        "prompt_tokens": 100, "completion_tokens": 5, "cache_read_tokens": 40,
+    })
+    assert usage == {"prompt_tokens": 100, "cache_read_tokens": 40, "completion_tokens": 5}
+    # cache maior que o prompt é inválido
+    assert _usage_of(tmp_path, {"prompt_tokens": 10, "cache_read_tokens": 40})[1] == "invalid-result"
+
+
+def test_usage_null_is_unknown_never_zero_or_partial(tmp_path: Path) -> None:
+    usage, failure, _ = _usage_of(tmp_path, {
+        "input_tokens": None, "output_tokens": 7, "cache_read_input_tokens": 500, "cost_micro_usd": None,
+    })
+    assert failure is None
+    assert usage == {"completion_tokens": 7}
+    assert _usage_of(tmp_path, {"input_tokens": None, "output_tokens": None}) == (None, None, None)
+    assert _usage_of(tmp_path, {"input_tokens": 3})[0] == {"prompt_tokens": 3}
+
+
+@pytest.mark.parametrize("bad", [-1, True, 1.5, "7"])
+def test_usage_invalid_counters_still_rejected(tmp_path: Path, bad: object) -> None:
+    assert _usage_of(tmp_path, {"input_tokens": 1, "output_tokens": bad})[1] == "invalid-result"

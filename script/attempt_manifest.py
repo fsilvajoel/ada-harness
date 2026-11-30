@@ -6,14 +6,13 @@ efetiva, papel, gate, `allowedPaths`, skills, modo, executor resolvido, cadeia d
 nunca entram: só os *nomes* das variáveis de ambiente que os workers usam (`key_env`).
 
 Um rerun só é permitido quando a etapa atual falhou, o manifesto mais recente está íntegro (hash bate com o evento),
-config/request/base não mudaram, não há worktree ativa da etapa e nenhum outro rerun está em andamento.
+config/request/base não mudaram, não há worktree ativa da etapa e nenhuma outra execução (run_feature ou rerun) segura o `run.lock` do run/feature.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -22,11 +21,12 @@ from typing import Callable, Final
 
 from script.events import append_event, read_events
 from script.pipeline import STAGES, latest_commit_sha, replay
+from script.run_lock import LEGACY_LOCK_FILE, LockBusy, hold_run_lock, legacy_lock_state, probe_run_lock
 
 SCHEMA_VERSION: Final = 1
 MANIFEST_NAME: Final = "attempt-manifest.json"
 CONFIG_NAME: Final = "harness.project.yaml"
-LOCK_NAME: Final = "rerun.lock"
+LOCK_NAME: Final = LEGACY_LOCK_FILE  # legado (O_EXCL); o lock atual é `run.lock` (script/run_lock.py)
 RUN_ID_RE: Final = re.compile(r"[A-Za-z0-9._-]+")
 FEATURE_RE: Final = re.compile(r"[A-Za-z0-9_-]+-F\d+")
 REQUIRED_FIELDS: Final = frozenset({
@@ -218,7 +218,14 @@ def active_stage_worktrees(root: Path, run_id: str, feature_id: str, stage: str)
     return sorted(path for path in directory.iterdir()) if directory.is_dir() else []
 
 
-def rerun_eligibility(root: Path, run_id: str, feature_id: str, stage: str) -> Eligibility:
+def recover_hint(root: Path, run_id: str, feature_id: str) -> str:
+    return f"python3 script/recover_run.py {root} --run {run_id} --feature {feature_id} --apply"
+
+
+def rerun_eligibility(
+    root: Path, run_id: str, feature_id: str, stage: str, *, lock_held: bool = False
+) -> Eligibility:
+    """`lock_held=True` só para quem já segura o `run.lock` (o probe abriria outro descritor e recusaria a si mesmo)."""
     root = root.resolve()
     try:
         base = run_dir(root, run_id, feature_id)
@@ -233,9 +240,19 @@ def rerun_eligibility(root: Path, run_id: str, feature_id: str, stage: str) -> E
     assert isinstance(stages, dict)
     if stage not in STAGES:
         return Eligibility(False, "stage inválida")
+    hint = recover_hint(root, run_id, feature_id)
+    if not lock_held:
+        holder = probe_run_lock(base)
+        if holder is not None:
+            return Eligibility(False, str(LockBusy(holder)), stage)
+        legacy, _ = legacy_lock_state(base)
+        if legacy is not None:  # sem holder vivo: órfão do formato antigo
+            return Eligibility(False, f"rerun.lock legado órfão (pid {legacy.pid}); recupere com: {hint}", stage)
     if state["current_stage"] != stage:
         return Eligibility(False, f"stage não é a atual ({state['current_stage']})", stage)
     status = stages.get(stage, {}).get("status") if isinstance(stages.get(stage), dict) else None
+    if status == "running":
+        return Eligibility(False, f"stage running sem execução ativa (processo interrompido); recupere com: {hint}", stage)
     if status != "failed":
         return Eligibility(False, f"stage não está falha ({status})", stage)
     manifest_events = [
@@ -272,8 +289,6 @@ def rerun_eligibility(root: Path, run_id: str, feature_id: str, stage: str) -> E
         return Eligibility(False, "base SHA mudou desde a tentativa", stage)
     if active_stage_worktrees(root, run_id, feature_id, stage):
         return Eligibility(False, "há worktree ativa para a stage", stage)
-    if (base / LOCK_NAME).exists():
-        return Eligibility(False, "rerun já em andamento", stage)
     return Eligibility(True, "ok", stage, manifest)
 
 
@@ -290,36 +305,34 @@ def rerun_stage(
 ) -> dict[str, object]:
     """Reexecuta a stage com os parâmetros do manifesto; cria nova tentativa e preserva o histórico."""
     root = root.resolve()
-    check = rerun_eligibility(root, run_id, feature_id, stage)
-    if not check.eligible or check.manifest is None:
-        raise ManifestError(check.reason)
-    manifest = check.manifest
-    lock = run_dir(root, run_id, feature_id) / LOCK_NAME
+    base = run_dir(root, run_id, feature_id)
+    if not (base / "events.jsonl").is_file():  # não criar diretório de run inexistente só para travar
+        raise ManifestError("execução inexistente")
     try:
-        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as exc:
-        raise ManifestError("rerun já em andamento") from exc
-    try:
-        os.write(fd, f"{os.getpid()}\n".encode())
-        os.close(fd)
-        if runner is None:
-            from script.stage_runner import run_configured_stage
+        with hold_run_lock(base, "rerun"):
+            # Recheck sob o lock: o estado pode ter mudado entre a checagem do chamador e a aquisição (TOCTOU).
+            check = rerun_eligibility(root, run_id, feature_id, stage, lock_held=True)
+            if not check.eligible or check.manifest is None:
+                raise ManifestError(check.reason)
+            manifest = check.manifest
+            if runner is None:
+                from script.stage_runner import run_configured_stage
 
-            runner = run_configured_stage
-        result = runner(
-            root,
-            run_id=run_id,
-            feature_id=feature_id,
-            stage=stage,
-            role=str(manifest["role"]),
-            request=_resolve_request(root, str(manifest["request"]["path"])),
-            gate_name=str(manifest["gate"]),
-            allowed_paths=list(manifest["allowed_paths"]),
-            skills=list(manifest["skills"]),
-            mode=str(manifest["mode"]),
-        )
-    finally:
-        lock.unlink(missing_ok=True)
+                runner = run_configured_stage
+            result = runner(
+                root,
+                run_id=run_id,
+                feature_id=feature_id,
+                stage=stage,
+                role=str(manifest["role"]),
+                request=_resolve_request(root, str(manifest["request"]["path"])),
+                gate_name=str(manifest["gate"]),
+                allowed_paths=list(manifest["allowed_paths"]),
+                skills=list(manifest["skills"]),
+                mode=str(manifest["mode"]),
+            )
+    except LockBusy as exc:
+        raise ManifestError(str(exc)) from exc
     payload = dict(getattr(result, "__dict__", {}))
     payload["from_attempt"] = manifest["attempt"]
     return payload

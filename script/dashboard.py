@@ -163,6 +163,10 @@ def _engine_rates(project_root: Path) -> dict[str, dict[str, float]]:
                 "prompt_per_1k": float(prompt),
                 "completion_per_1k": float(completion),
             }
+            for key in ("cache_read_per_1k", "cache_write_per_1k"):
+                extra = worker_rates.get(key)
+                if type(extra) in {int, float}:
+                    rates[name][key] = float(extra)
     return rates
 
 
