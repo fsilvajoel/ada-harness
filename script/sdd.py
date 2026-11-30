@@ -286,13 +286,16 @@ def _write_atomic(path: Path, content: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if not arguments or arguments[0] not in {"lint", "approve", "validate", "prepare-feature"}:
+    if not arguments or arguments[0] not in {"lint", "approve", "validate", "prepare-feature", "-h", "--help"}:
         parser = argparse.ArgumentParser(description="Validação da cadeia SDD.")
         parser.add_argument("directory", type=Path)
         args = parser.parse_args(arguments)
         errors = validate_chain(args.directory)
     else:
-        parser = argparse.ArgumentParser(description="Ferramentas da cadeia SDD.")
+        parser = argparse.ArgumentParser(
+            description="Ferramentas da cadeia SDD.",
+            epilog="Modo legado: sdd.py <pasta> valida a cadeia SDD da pasta (sem subcomando).",
+        )
         commands = parser.add_subparsers(dest="command", required=True)
         lint_parser = commands.add_parser("lint")
         lint_parser.add_argument("directory", type=Path)

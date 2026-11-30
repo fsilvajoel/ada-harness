@@ -6,12 +6,15 @@ import sys
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from script.sdd import (
     approve_document,
     lint_document,
+    main,
     prepare_feature,
     validate_approved_chain,
     validate_approval,
@@ -153,3 +156,36 @@ def test_prepare_feature_requires_approved_sdd_and_publishes_valid_artifacts(tmp
     assert cards_output.is_file()
     assert validate_approved_chain(sdd) == []
     assert lint_project(project, strict=True) == []
+
+
+def test_sdd_help_lists_subcommands_and_legacy_mode(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["--help"])
+    assert exc.value.code == 0
+    output = capsys.readouterr().out
+    for command in ("lint", "approve", "validate", "prepare-feature"):
+        assert command in output
+    assert "sdd.py <pasta>" in output
+
+
+def test_sdd_legacy_directory_mode_still_validates(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "prd.md").write_text(
+        "## Problema\nP\n## Requisitos funcionais\nR\n## Requisitos não funcionais\nN\n## Critérios de aceite\nA",
+        encoding="utf-8",
+    )
+    (tmp_path / "adr.md").write_text(
+        "## Contexto\nC\n## Decisão\nD\n## Consequências\nS",
+        encoding="utf-8",
+    )
+    (tmp_path / "rfc.md").write_text(
+        "## Desenho\nD\n## Interfaces\nI\n## Testes\nT\n## Rollback\nR",
+        encoding="utf-8",
+    )
+    assert main([str(tmp_path)]) == 0
+    assert "sdd-lint: PASS" in capsys.readouterr().out
+
+
+def test_sdd_without_arguments_is_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main([])
+    assert exc.value.code == 2
